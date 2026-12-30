@@ -1,10 +1,18 @@
-# Teano 3D Drive
+# Teano CE 3D Drive
 
-A personal Godot 4.8 prototype for driving around a simplified 3D version of Teano, Caserta, Italy.
+A personal browser game for driving around a simplified 3D version of Teano, Caserta, Italy. The game uses OpenStreetMap roads, Overture Maps building footprints and heights, and Copernicus DEM terrain elevation.
 
 ## Run
 
-Open `project.godot` with Godot 4.8 or newer and run the main scene.
+Open `index.html` in a modern desktop browser. The game uses local classic scripts and does not require a build step or a server.
+
+For a local server instead:
+
+```bash
+python3 -m http.server 8000
+```
+
+Then open `http://localhost:8000/`.
 
 ## Controls
 
@@ -21,11 +29,22 @@ Open `project.godot` with Godot 4.8 or newer and run the main scene.
 
 ## Features
 
-- Procedural windows on building walls
+- Arcade driving with terrain following and building collisions
+- First-person, chase, and creative fly cameras
+- Full map with `M` and a minimap
 - Five-landmark tour with map markers, distances, and completion tracking
+- Real terrain elevation from Copernicus DEM
+- 371 OpenStreetMap road segments and 2,309 Overture Maps building footprints
 
 ## Prototype Scope
 
-The town is simplified: the included dataset contains 371 road segments and 666 building footprints around central Teano from OpenStreetMap. Terrain elevation comes from Copernicus DEM, buildings use simple extruded shapes and convex collisions, and the car uses lightweight arcade handling.
+The town is simplified. Buildings are extruded footprints with procedural window textures, not photorealistic textured models. The car uses lightweight arcade handling. Open map catalogs did not provide suitable photorealistic imagery for central Teano; adding that would require your own drone imagery processed with a tool such as OpenDroneMap, or licensed 3D assets.
 
-Map data © OpenStreetMap contributors, available under the Open Database License 1.0. Terrain elevation uses Copernicus DEM. See `data/ATTRIBUTION.md` for attribution and license details.
+## Data and licenses
+
+- Map data © OpenStreetMap contributors, available under the Open Database License 1.0. See https://www.openstreetmap.org/copyright.
+- Building footprints and heights from Overture Maps, © Overture Maps Foundation. See https://overturemaps.org/ for dataset and license details.
+- Terrain elevation from Copernicus DEM. See https://registry.opendata.aws/copernicus-dem/ for dataset and license details.
+- Three.js r149 is included under the MIT license. See `vendor/three.min.js`.
+
+See `data/ATTRIBUTION.md` for attribution details.

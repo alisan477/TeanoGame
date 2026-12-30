@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Teano 3D Drive</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app"></div>
+  <div id="hud">
+    <div id="title">TEANO CE</div>
+    <div id="speed">0 KM/H</div>
+    <div id="mode">FIRST PERSON</div>
+    <div id="objective">TOUR</div>
+  </div>
+  <canvas id="minimap" width="220" height="220"></canvas>
+  <div id="message"></div>
+  <div id="controls">W/S DRIVE | A/D STEER | SPACE HANDBRAKE<br>F FLY | M MAP | C CAMERA | R RESET</div>
+  <div id="map-overlay">
+    <canvas id="map-canvas"></canvas>
+    <div id="map-title">TEANO MAP - M TO CLOSE</div>
+  </div>
+  <div id="loading">Building Teano...</div>
+  <script src="vendor/three.min.js"></script>
+  <script src="data/city.js"></script>
+  <script src="data/terrain.js"></script>
+  <script src="data/buildings.js"></script>
+  <script src="main.js"></script>
+</body>
+</html>
