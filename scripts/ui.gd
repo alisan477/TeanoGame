@@ -38,7 +38,7 @@ func setup_map(roads: Array) -> void:
 func _draw() -> void:
 	_draw_hud()
 	_draw_minimap()
-	_draw_text_center("W/S DRIVE  |  A/D STEER  |  C CAMERA  |  R RESET", size.y - 24.0, 16, Color(1.0, 1.0, 1.0, 0.85))
+	_draw_text_center("W/S DRIVE  |  A/D STEER  |  SPACE HANDBRAKE  |  C CAMERA  |  R RESET", size.y - 24.0, 16, Color(1.0, 1.0, 1.0, 0.85))
 	_draw_text_at("Map data © OpenStreetMap contributors", Vector2(size.x - 330.0, size.y - 8.0), 12, Color(1.0, 1.0, 1.0, 0.65))
 
 func _draw_hud() -> void:

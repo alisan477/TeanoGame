@@ -2,6 +2,7 @@ extends Node3D
 
 var roads: Array = []
 var buildings: Array = []
+var building_outlines: Array = []
 var collision_body: StaticBody3D
 var terrain: Dictionary = {}
 var terrain_heights: Array = []
@@ -17,6 +18,7 @@ var terrain_max_elevation: float = 1.0
 func build(data: Dictionary, terrain_data: Dictionary) -> void:
 	roads.clear()
 	buildings.clear()
+	building_outlines.clear()
 	_parse_terrain(terrain_data)
 	_parse_data(data)
 	_build_terrain()
@@ -47,7 +49,14 @@ func _parse_data(data: Dictionary) -> void:
 		for point in building.get("points", []):
 			points.append(Vector2(float(point[0]), float(point[1])))
 		if points.size() >= 4:
-			buildings.append({"kind": str(building.get("kind", "yes")), "levels": int(building.get("levels", 2)), "points": points})
+			var outline := PackedVector2Array()
+			for point in points:
+				outline.append(point)
+			if outline.size() > 1 and outline[0] == outline[outline.size() - 1]:
+				outline.remove_at(outline.size() - 1)
+			if outline.size() >= 3:
+				buildings.append({"kind": str(building.get("kind", "yes")), "levels": int(building.get("levels", 2)), "points": points, "outline": outline})
+				building_outlines.append(outline)
 
 func _build_terrain() -> void:
 	if terrain_heights.is_empty() or terrain_width < 2 or terrain_height < 2:
@@ -169,12 +178,7 @@ func _build_buildings() -> void:
 	add_child(collision_body)
 	for i in range(buildings.size()):
 		var building: Dictionary = buildings[i]
-		var points: Array = building["points"]
-		var outline := PackedVector2Array()
-		for point in points:
-			outline.append(point)
-		if outline.size() > 1 and outline[0] == outline[outline.size() - 1]:
-			outline.remove_at(outline.size() - 1)
+		var outline: PackedVector2Array = building["outline"]
 		if outline.size() < 3:
 			continue
 		var kind: String = str(building["kind"])
@@ -316,9 +320,7 @@ func _roof_color(kind: String) -> Color:
 	return Color("8c4a32")
 
 func get_spawn() -> Dictionary:
-	var best_distance: float = 1e20
-	var best_position := Vector3.ZERO
-	var best_heading: float = 0.0
+	var candidates: Array = []
 	for road in roads:
 		var points: Array = road["points"]
 		for i in range(points.size() - 1):
@@ -327,18 +329,21 @@ func get_spawn() -> Dictionary:
 			if a.distance_to(b) < 20.0:
 				continue
 			var midpoint: Vector2 = (a + b) * 0.5
-			var direction: Vector2 = (b - a).normalized()
-			if not _spawn_clear(midpoint, direction):
-				if _spawn_clear(midpoint, -direction):
-					direction = -direction
-				else:
-					continue
-			var distance: float = midpoint.length_squared()
-			if distance < best_distance:
-				best_distance = distance
-				best_position = Vector3(midpoint.x, sample_height(midpoint.x, midpoint.y), midpoint.y)
-				best_heading = atan2(-direction.x, -direction.y)
-	return {"position": best_position, "heading": best_heading}
+			candidates.append({"distance": midpoint.length_squared(), "position": midpoint, "direction": (b - a).normalized()})
+	candidates.sort_custom(_sort_candidates)
+	for candidate in candidates:
+		var midpoint: Vector2 = candidate["position"]
+		var direction: Vector2 = candidate["direction"]
+		if not _spawn_clear(midpoint, direction):
+			if _spawn_clear(midpoint, -direction):
+				direction = -direction
+			else:
+				continue
+		return {"position": Vector3(midpoint.x, sample_height(midpoint.x, midpoint.y), midpoint.y), "heading": atan2(-direction.x, -direction.y)}
+	return {"position": Vector3.ZERO, "heading": 0.0}
+
+func _sort_candidates(a: Dictionary, b: Dictionary) -> bool:
+	return float(a["distance"]) < float(b["distance"])
 
 func _spawn_clear(center: Vector2, direction: Vector2) -> bool:
 	var right := Vector2(-direction.y, direction.x)
@@ -351,12 +356,7 @@ func _spawn_clear(center: Vector2, direction: Vector2) -> bool:
 	return true
 
 func _point_in_any_building(point: Vector2) -> bool:
-	for building in buildings:
-		var outline := PackedVector2Array()
-		for raw_point in building["points"]:
-			outline.append(raw_point)
-		if outline.size() > 1 and outline[0] == outline[outline.size() - 1]:
-			outline.remove_at(outline.size() - 1)
+	for outline in building_outlines:
 		if _point_in_polygon(point, outline):
 			return true
 	return false

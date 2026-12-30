@@ -12,6 +12,7 @@ Open `project.godot` with Godot 4.8 or newer and run the main scene.
 - `S` / `Down`: brake and reverse
 - `A` / `Left`: steer left
 - `D` / `Right`: steer right
+- `Space`: handbrake
 - `C`: switch between first-person and chase cameras
 - `R`: reset the car
 

@@ -51,23 +51,30 @@ func _build_cameras() -> void:
 	chase_camera.current = false
 	add_child(chase_camera)
 
-func drive(delta: float, throttle: float, brake: float, steer: float) -> void:
-	if throttle > 0.0:
-		speed += 12.0 * delta
-	if brake > 0.0:
-		speed -= 18.0 * delta
-	if throttle == 0.0 and brake == 0.0:
-		speed = move_toward(speed, 0.0, 4.0 * delta)
+func drive(delta: float, throttle: float, brake: float, steer: float, handbrake: bool) -> void:
+	if handbrake:
+		speed = move_toward(speed, 0.0, 25.0 * delta)
+	else:
+		if throttle > 0.0:
+			speed += 12.0 * delta
+		if brake > 0.0:
+			speed -= 18.0 * delta
+		if throttle == 0.0 and brake == 0.0:
+			speed = move_toward(speed, 0.0, 4.0 * delta)
 	speed = clampf(speed, -8.0, 30.0)
 	if absf(speed) > 0.1 and absf(steer) > 0.01:
 		var direction: float = 1.0 if speed >= 0.0 else -1.0
-		heading -= steer * delta * 1.2 * clampf(absf(speed) / 10.0, 0.0, 1.0) * direction
+		var turn_rate: float = 2.0 if handbrake else 1.2
+		heading -= steer * delta * turn_rate * clampf(absf(speed) / 10.0, 0.0, 1.0) * direction
 	rotation.y = heading
+	var speed_ratio: float = clampf(absf(speed) / 30.0, 0.0, 1.0)
+	first_camera.fov = lerpf(75.0, 85.0, speed_ratio)
+	chase_camera.fov = lerpf(60.0, 70.0, speed_ratio)
 	var forward := Vector3(-sin(heading), 0.0, -cos(heading))
 	velocity = forward * speed
 	move_and_slide()
 	if get_slide_collision_count() > 0:
-		speed *= 0.25
+		speed = move_toward(speed, 0.0, 25.0 * delta)
 
 func toggle_camera() -> void:
 	first_person = not first_person
@@ -80,6 +87,8 @@ func reset_to(spawn_position: Vector3, spawn_heading: float) -> void:
 	rotation.y = heading
 	speed = 0.0
 	velocity = Vector3.ZERO
+	first_camera.fov = 75.0
+	chase_camera.fov = 60.0
 
 func get_speed_kmh() -> float:
 	return absf(speed) * 3.6

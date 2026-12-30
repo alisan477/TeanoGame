@@ -9,6 +9,7 @@ var car
 var ui
 var spawn_position := Vector3.ZERO
 var spawn_heading: float = 0.0
+var ui_update_timer: float = 0.0
 
 func _ready() -> void:
 	_setup_environment()
@@ -79,13 +80,17 @@ func _process(delta: float) -> void:
 		steer -= 1.0
 	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
 		steer += 1.0
+	var handbrake: bool = Input.is_key_pressed(KEY_SPACE)
 	car.position.y = city.sample_height(car.position.x, car.position.z)
-	car.drive(delta, throttle, brake, steer)
+	car.drive(delta, throttle, brake, steer, handbrake)
 	car.position.y = city.sample_height(car.position.x, car.position.z)
-	ui.speed = car.get_speed_kmh()
-	ui.car_position = Vector2(car.position.x, car.position.z)
-	ui.camera_mode = "FIRST PERSON" if car.first_person else "CHASE CAMERA"
-	ui.queue_redraw()
+	ui_update_timer += delta
+	if ui_update_timer >= 0.1:
+		ui_update_timer = 0.0
+		ui.speed = car.get_speed_kmh()
+		ui.car_position = Vector2(car.position.x, car.position.z)
+		ui.camera_mode = "FIRST PERSON" if car.first_person else "CHASE CAMERA"
+		ui.queue_redraw()
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and car != null:
