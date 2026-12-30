@@ -34,11 +34,11 @@ Then open `http://localhost:8000/`.
 - Full map with `M` and a minimap
 - Five-landmark tour with map markers, distances, and completion tracking
 - Real terrain elevation from Copernicus DEM
-- 371 OpenStreetMap road segments and 2,309 Overture Maps building footprints
+- 903 OpenStreetMap road segments clipped to the uploaded red-circle boundary and 2,309 Overture Maps building footprints
 
 ## Prototype Scope
 
-The town is simplified. Buildings are extruded footprints with procedural window textures, not photorealistic textured models. The car uses lightweight arcade handling. Open map catalogs did not provide suitable photorealistic imagery for central Teano; adding that would require your own drone imagery processed with a tool such as OpenDroneMap, or licensed 3D assets.
+The town is simplified. Roads outside the uploaded red-circle boundary have been removed; buildings and terrain remain unchanged. Buildings are extruded footprints with procedural window textures, not photorealistic textured models. The car uses lightweight arcade handling. Open map catalogs did not provide suitable photorealistic imagery for central Teano; adding that would require your own drone imagery processed with a tool such as OpenDroneMap, or licensed 3D assets.
 
 ## Data and licenses
 
