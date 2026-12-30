@@ -14,6 +14,9 @@ Open `project.godot` with Godot 4.8 or newer and run the main scene.
 - `D` / `Right`: steer right
 - `Space`: handbrake
 - `C`: switch between first-person and chase cameras
+- `M`: open or close the full map
+- `F`: exit the car and enter creative fly mode, or return to the car
+- In fly mode: mouse look, `WASD` to move, `Space` up, `Shift` down
 - `R`: reset the car
 
 ## Prototype Scope
