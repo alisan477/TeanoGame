@@ -1,7 +1,7 @@
 config_version=5
 
 [application]
-config/name="Nitro Rally Remaster"
+config/name="Nitro Rally Remaster 3D"
 run/main_scene="res://scenes/Main.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
 
