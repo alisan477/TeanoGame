@@ -14,11 +14,12 @@ func _ready() -> void:
 	_setup_environment()
 	city = City.new()
 	add_child(city)
-	var data: Dictionary = _load_city_data()
-	if data.is_empty():
-		push_error("Unable to load Teano city data")
+	var data: Dictionary = _load_json("res://data/teano_city.json")
+	var terrain_data: Dictionary = _load_json("res://data/teano_terrain.json")
+	if data.is_empty() or terrain_data.is_empty():
+		push_error("Unable to load Teano city or terrain data")
 		return
-	city.build(data)
+	city.build(data, terrain_data)
 	var spawn: Dictionary = city.get_spawn()
 	spawn_position = spawn["position"]
 	spawn_heading = float(spawn["heading"])
@@ -28,8 +29,8 @@ func _ready() -> void:
 	_setup_ui()
 	ui.setup_map(city.roads)
 
-func _load_city_data() -> Dictionary:
-	var file := FileAccess.open("res://data/teano_city.json", FileAccess.READ)
+func _load_json(path: String) -> Dictionary:
+	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
 		return {}
 	var parsed = JSON.parse_string(file.get_as_text())
@@ -78,7 +79,9 @@ func _process(delta: float) -> void:
 		steer -= 1.0
 	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
 		steer += 1.0
+	car.position.y = city.sample_height(car.position.x, car.position.z)
 	car.drive(delta, throttle, brake, steer)
+	car.position.y = city.sample_height(car.position.x, car.position.z)
 	ui.speed = car.get_speed_kmh()
 	ui.car_position = Vector2(car.position.x, car.position.z)
 	ui.camera_mode = "FIRST PERSON" if car.first_person else "CHASE CAMERA"

@@ -17,6 +17,6 @@ Open `project.godot` with Godot 4.8 or newer and run the main scene.
 
 ## Prototype Scope
 
-The town is simplified: the included dataset contains 371 road segments and 666 building footprints around central Teano from OpenStreetMap. Terrain is flat, buildings use simple extruded shapes and convex collisions, and the car uses lightweight arcade handling.
+The town is simplified: the included dataset contains 371 road segments and 666 building footprints around central Teano from OpenStreetMap. Terrain elevation comes from Copernicus DEM, buildings use simple extruded shapes and convex collisions, and the car uses lightweight arcade handling.
 
-Map data © OpenStreetMap contributors, available under the Open Database License 1.0. See https://www.openstreetmap.org/copyright for attribution and license details.
+Map data © OpenStreetMap contributors, available under the Open Database License 1.0. Terrain elevation uses Copernicus DEM. See `data/ATTRIBUTION.md` for attribution and license details.
