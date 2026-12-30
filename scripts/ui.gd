@@ -14,6 +14,12 @@ var map_offset: Vector2 = Vector2.ZERO
 var map_ready: bool = false
 var map_min: Vector2 = Vector2.ZERO
 var map_max: Vector2 = Vector2.ZERO
+var landmarks: Array = []
+var objective_text: String = ""
+var objective_distance: float = 0.0
+var tour_complete: bool = false
+var message: String = ""
+var message_timer: float = 0.0
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -73,6 +79,15 @@ func _draw_hud() -> void:
 	_draw_text_at("TEANO CE", Vector2(36.0, 54.0), 26, Color.WHITE)
 	_draw_text_at("%d KM/H" % int(speed), Vector2(36.0, 88.0), 22, Color.WHITE)
 	_draw_text_at(camera_mode, Vector2(36.0, 114.0), 14, Color("73d2de"))
+	if tour_complete:
+		draw_rect(Rect2(20.0, 140.0, 360.0, 60.0), Color(0.0, 0.0, 0.0, 0.55))
+		_draw_text_at("TOUR COMPLETE!", Vector2(36.0, 178.0), 22, Color("70e000"))
+	else:
+		draw_rect(Rect2(20.0, 140.0, 360.0, 70.0), Color(0.0, 0.0, 0.0, 0.55))
+		_draw_text_at("TOUR: " + objective_text, Vector2(36.0, 168.0), 18, Color.WHITE)
+		_draw_text_at("%d m" % int(objective_distance), Vector2(36.0, 196.0), 16, Color("ffd166"))
+	if message_timer > 0.0:
+		_draw_text_center(message, size.y * 0.18, 28, Color("ffd166"))
 
 func _draw_minimap() -> void:
 	var rect := Rect2(size.x - 250.0, 20.0, 220.0, 220.0)
@@ -90,6 +105,11 @@ func _draw_minimap() -> void:
 	if fly_mode:
 		var player_point := Vector2(player_position.x * map_scale + map_offset.x, player_position.y * map_scale + map_offset.y) + rect.position
 		draw_circle(player_point, 4.0, Color("63e6ff"))
+	for landmark in landmarks:
+		if not bool(landmark["visited"]):
+			var landmark_position: Vector3 = landmark["position"]
+			var landmark_point := Vector2(landmark_position.x * map_scale + map_offset.x, landmark_position.z * map_scale + map_offset.y) + rect.position
+			draw_circle(landmark_point, 3.0, Color("ffd166"))
 
 func _draw_full_map() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.0, 0.0, 0.0, 0.88))
@@ -118,7 +138,12 @@ func _draw_full_map() -> void:
 	if fly_mode:
 		var player_point := Vector2(player_position.x * scale + offset.x, player_position.y * scale + offset.y)
 		draw_circle(player_point, 8.0, Color("63e6ff"))
-	_draw_text_at("Red: car   Blue: you", rect.position + Vector2(12.0, 24.0), 16, Color.WHITE)
+	for landmark in landmarks:
+		if not bool(landmark["visited"]):
+			var landmark_position: Vector3 = landmark["position"]
+			var landmark_point := Vector2(landmark_position.x * scale + offset.x, landmark_position.z * scale + offset.y)
+			draw_circle(landmark_point, 6.0, Color("ffd166"))
+	_draw_text_at("Red: car   Blue: you   Yellow: tour", rect.position + Vector2(12.0, 24.0), 16, Color.WHITE)
 
 func _draw_text_at(text: String, pos: Vector2, font_size: int, color: Color) -> void:
 	draw_string(ThemeDB.fallback_font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, color)

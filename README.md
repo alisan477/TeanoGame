@@ -19,6 +19,11 @@ Open `project.godot` with Godot 4.8 or newer and run the main scene.
 - In fly mode: mouse look, `WASD` to move, `Space` up, `Shift` down
 - `R`: reset the car
 
+## Features
+
+- Procedural windows on building walls
+- Five-landmark tour with map markers, distances, and completion tracking
+
 ## Prototype Scope
 
 The town is simplified: the included dataset contains 371 road segments and 666 building footprints around central Teano from OpenStreetMap. Terrain elevation comes from Copernicus DEM, buildings use simple extruded shapes and convex collisions, and the car uses lightweight arcade handling.

@@ -1,5 +1,7 @@
 extends Node3D
 
+const BUILDING_SHADER = preload("res://shaders/building_windows.gdshader")
+
 var roads: Array = []
 var buildings: Array = []
 var building_outlines: Array = []
@@ -199,8 +201,13 @@ func _build_buildings() -> void:
 		_add_collision(outline, base_height, total_height)
 	var instance := MeshInstance3D.new()
 	instance.mesh = st.commit()
-	instance.material_override = _mesh_material()
+	instance.material_override = _building_material()
 	add_child(instance)
+
+func _building_material() -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = BUILDING_SHADER
+	return material
 
 func _build_building_mesh(st: SurfaceTool, outline: PackedVector2Array, base_height: float, height: float, wall_color: Color, roof_color: Color) -> void:
 	var top_height: float = base_height + height

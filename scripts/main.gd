@@ -15,6 +15,13 @@ var fly_mode: bool = false
 var fly_yaw: float = 0.0
 var fly_pitch: float = 0.0
 var fly_speed: float = 30.0
+var landmarks: Array = []
+var landmark_nodes: Array = []
+var current_landmark: int = 0
+var objective_text: String = ""
+var objective_distance: float = 0.0
+var message: String = ""
+var message_timer: float = 0.0
 
 func _ready() -> void:
 	_setup_environment()
@@ -35,6 +42,104 @@ func _ready() -> void:
 	_setup_fly_camera()
 	_setup_ui()
 	ui.setup_map(city.roads, city.buildings)
+	_setup_landmarks()
+	ui.landmarks = landmarks
+
+func _setup_landmarks() -> void:
+	var special = ["church", "chapel", "cathedral", "train_station", "hospital", "townhall"]
+	for building in city.buildings:
+		if landmarks.size() >= 5:
+			break
+		if special.has(building["kind"]):
+			_add_landmark(building)
+	for building in city.buildings:
+		if landmarks.size() >= 5:
+			break
+		if not special.has(building["kind"]):
+			_add_landmark(building)
+	if not landmarks.is_empty():
+		objective_text = landmarks[0]["name"]
+
+func _add_landmark(building: Dictionary) -> void:
+	var outline: PackedVector2Array = building["outline"]
+	var center := Vector2.ZERO
+	for point in outline:
+		center += point
+	center /= float(outline.size())
+	var base_height: float = city.sample_height(center.x, center.y)
+	var kind: String = str(building["kind"])
+	var height: float = float(building["levels"]) * 3.0
+	if kind in ["church", "chapel", "cathedral"]:
+		height += 6.0
+	var beam_height: float = height + 4.0
+	var node := Node3D.new()
+	node.position = Vector3(center.x, base_height, center.y)
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Color("ffd166")
+	material.emission_enabled = true
+	material.emission = Color("ffd166")
+	material.emission_energy_multiplier = 2.0
+	var beam := MeshInstance3D.new()
+	var cylinder := CylinderMesh.new()
+	cylinder.top_radius = 0.15
+	cylinder.bottom_radius = 0.15
+	cylinder.height = beam_height
+	cylinder.radial_segments = 8
+	beam.mesh = cylinder
+	beam.position = Vector3(0.0, beam_height * 0.5, 0.0)
+	beam.material_override = material
+	node.add_child(beam)
+	var sphere := MeshInstance3D.new()
+	var sphere_mesh := SphereMesh.new()
+	sphere_mesh.radius = 0.6
+	sphere_mesh.height = 1.2
+	sphere_mesh.radial_segments = 12
+	sphere_mesh.rings = 6
+	sphere.mesh = sphere_mesh
+	sphere.position = Vector3(0.0, beam_height, 0.0)
+	sphere.material_override = material
+	node.add_child(sphere)
+	add_child(node)
+	landmarks.append({"name": kind.capitalize() + " " + str(landmarks.size() + 1), "position": node.position, "visited": false})
+	landmark_nodes.append(node)
+
+func _update_landmarks() -> void:
+	if landmarks.is_empty():
+		return
+	if current_landmark >= landmarks.size():
+		objective_text = "TOUR COMPLETE"
+		objective_distance = 0.0
+		return
+	var landmark: Dictionary = landmarks[current_landmark]
+	var player_position: Vector3 = fly_camera.position if fly_mode else car.position
+	var flat_player := Vector2(player_position.x, player_position.z)
+	var landmark_position: Vector3 = landmark["position"]
+	var flat_target := Vector2(landmark_position.x, landmark_position.z)
+	objective_distance = flat_player.distance_to(flat_target)
+	objective_text = str(landmark["name"])
+	if objective_distance <= 25.0:
+		landmark["visited"] = true
+		_set_landmark_visited(current_landmark)
+		current_landmark += 1
+		if current_landmark >= landmarks.size():
+			message = "TOUR COMPLETE!"
+			message_timer = 4.0
+			objective_text = "TOUR COMPLETE"
+			objective_distance = 0.0
+		else:
+			message = "VISITED: " + str(landmark["name"])
+			message_timer = 2.0
+
+func _set_landmark_visited(index: int) -> void:
+	var node: Node3D = landmark_nodes[index]
+	for child in node.get_children():
+		if child is MeshInstance3D:
+			var material := StandardMaterial3D.new()
+			material.albedo_color = Color("70e000")
+			material.emission_enabled = true
+			material.emission = Color("70e000")
+			material.emission_energy_multiplier = 1.5
+			child.material_override = material
 
 func _load_json(path: String) -> Dictionary:
 	var file := FileAccess.open(path, FileAccess.READ)
@@ -85,6 +190,8 @@ func _setup_ui() -> void:
 	ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 func _process(delta: float) -> void:
+	if message_timer > 0.0:
+		message_timer = maxf(0.0, message_timer - delta)
 	if car == null or ui == null or ui.map_open:
 		return
 	if fly_mode:
@@ -101,6 +208,7 @@ func _process(delta: float) -> void:
 		car.position.y = city.sample_height(car.position.x, car.position.z)
 		car.drive(delta, throttle, brake, steer, handbrake)
 		car.position.y = city.sample_height(car.position.x, car.position.z)
+	_update_landmarks()
 	ui_update_timer += delta
 	if ui_update_timer >= 0.1:
 		ui_update_timer = 0.0
@@ -109,6 +217,11 @@ func _process(delta: float) -> void:
 		ui.player_position = Vector2(fly_camera.position.x, fly_camera.position.z) if fly_mode else Vector2(car.position.x, car.position.z)
 		ui.fly_mode = fly_mode
 		ui.camera_mode = "FLY MODE" if fly_mode else ("FIRST PERSON" if car.first_person else "CHASE CAMERA")
+		ui.objective_text = objective_text
+		ui.objective_distance = objective_distance
+		ui.tour_complete = current_landmark >= landmarks.size()
+		ui.message = message
+		ui.message_timer = message_timer
 		ui.queue_redraw()
 
 func _unhandled_input(event: InputEvent) -> void:
