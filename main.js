@@ -14,10 +14,12 @@
   const minimap = document.getElementById('minimap');
   const inventoryElement = document.getElementById('inventory');
   const grenadeAmmoElement = document.getElementById('grenade-ammo');
+  const crosshairElement = document.getElementById('crosshair');
+  const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
 
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isTouchDevice ? 1.5 : 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -39,8 +41,9 @@
   const sun = new THREE.DirectionalLight(0xfff4e0, 1.6);
   sun.position.set(-500, 1000, 500);
   sun.castShadow = true;
-  sun.shadow.mapSize.width = 2048;
-  sun.shadow.mapSize.height = 2048;
+  const shadowMapSize = isTouchDevice ? 1024 : 2048;
+  sun.shadow.mapSize.width = shadowMapSize;
+  sun.shadow.mapSize.height = shadowMapSize;
   sun.shadow.camera.near = 0.5;
   sun.shadow.camera.far = 3000;
   sun.shadow.camera.left = -600;
@@ -94,6 +97,8 @@
   let headlightBeam = null;
   const keys = {};
   const buildingBounds = [];
+  const buildingCollisionGrid = new Map();
+  const BUILDING_CELL_SIZE = 32;
   const debris = [];
   const debrisGeometry = new THREE.BoxGeometry(0.45, 0.45, 0.45);
   const debrisMaterials = [0xd9c7a3, 0xc9b18a, 0xb56a4a, 0x9e5944].map(color => new THREE.MeshLambertMaterial({ color }));
@@ -102,8 +107,20 @@
   const grenadeGeometry = new THREE.SphereGeometry(0.18, 8, 6);
   const grenadeMaterial = new THREE.MeshLambertMaterial({ color: 0x222222 });
   const explosionGeometry = new THREE.SphereGeometry(1, 12, 8);
-  let grenadeAmmo = 6;
+  const MAX_GRENADE_AMMO = 6;
+  const GRENADE_SPEED = 24;
+  const GRENADE_FUSE = 3;
+  const GRENADE_BLAST_RADIUS = 12;
+  let grenadeAmmo = MAX_GRENADE_AMMO;
   let inventoryOpen = true;
+  const trajectoryGeometry = new THREE.BufferGeometry();
+  const trajectoryPositions = new Float32Array(24 * 3);
+  trajectoryGeometry.setAttribute('position', new THREE.BufferAttribute(trajectoryPositions, 3));
+  trajectoryGeometry.setDrawRange(0, 0);
+  const trajectoryLine = new THREE.Line(trajectoryGeometry, new THREE.LineBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.65 }));
+  trajectoryLine.frustumCulled = false;
+  trajectoryLine.visible = false;
+  scene.add(trajectoryLine);
   const mapRoads = [];
   const mapBuildings = [];
   const mapBounds = { minX: 0, maxX: 0, minZ: 0, maxZ: 0 };
@@ -152,7 +169,6 @@
   };
 
   const touchState = { throttle: false, brake: false, left: false, right: false, handbrake: false };
-  const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
 
   let audioCtx = null;
   let engineOsc = null;
@@ -849,10 +865,40 @@
     chaseCamera.rotation.x = -0.25;
   }
 
-  function collides(x, z, radius = 1.2) {
+  function buildBuildingCollisionIndex() {
+    buildingCollisionGrid.clear();
     for (const bounds of buildingBounds) {
-      if (bounds.destroyed) continue;
-      if (x > bounds.minX - radius && x < bounds.maxX + radius && z > bounds.minZ - radius && z < bounds.maxZ + radius) return bounds;
+      const minCellX = Math.floor(bounds.minX / BUILDING_CELL_SIZE);
+      const maxCellX = Math.floor(bounds.maxX / BUILDING_CELL_SIZE);
+      const minCellZ = Math.floor(bounds.minZ / BUILDING_CELL_SIZE);
+      const maxCellZ = Math.floor(bounds.maxZ / BUILDING_CELL_SIZE);
+      for (let cellX = minCellX; cellX <= maxCellX; cellX++) {
+        for (let cellZ = minCellZ; cellZ <= maxCellZ; cellZ++) {
+          const key = `${cellX},${cellZ}`;
+          if (!buildingCollisionGrid.has(key)) buildingCollisionGrid.set(key, []);
+          buildingCollisionGrid.get(key).push(bounds);
+        }
+      }
+    }
+  }
+
+  function collides(x, z, radius = 1.2) {
+    const minCellX = Math.floor((x - radius) / BUILDING_CELL_SIZE);
+    const maxCellX = Math.floor((x + radius) / BUILDING_CELL_SIZE);
+    const minCellZ = Math.floor((z - radius) / BUILDING_CELL_SIZE);
+    const maxCellZ = Math.floor((z + radius) / BUILDING_CELL_SIZE);
+    const seen = new Set();
+    for (let cellX = minCellX; cellX <= maxCellX; cellX++) {
+      for (let cellZ = minCellZ; cellZ <= maxCellZ; cellZ++) {
+        const candidates = buildingCollisionGrid.get(`${cellX},${cellZ}`);
+        if (!candidates) continue;
+        for (const bounds of candidates) {
+          if (seen.has(bounds)) continue;
+          seen.add(bounds);
+          if (bounds.destroyed) continue;
+          if (x > bounds.minX - radius && x < bounds.maxX + radius && z > bounds.minZ - radius && z < bounds.maxZ + radius) return bounds;
+        }
+      }
     }
     return null;
   }
@@ -914,24 +960,57 @@
 
   function updateBuildingVisibility(focus) {
     const cullDistance = isTouchDevice ? 350 : 600;
+    const shadowDistance = isTouchDevice ? 140 : 220;
     for (const bounds of buildingBounds) {
       if (!bounds.group) continue;
       const dx = bounds.centerX - focus.x;
       const dz = bounds.centerZ - focus.z;
+      const distanceSq = dx * dx + dz * dz;
       const range = cullDistance + bounds.radius;
-      bounds.group.visible = !bounds.destroyed && dx * dx + dz * dz < range * range;
+      const visible = !bounds.destroyed && distanceSq < range * range;
+      bounds.group.visible = visible;
+      const castShadow = visible && distanceSq < shadowDistance * shadowDistance;
+      for (const child of bounds.group.children) child.castShadow = castShadow;
     }
   }
 
   function getAimDirection() {
-    if (flyMode) {
-      return new THREE.Vector3(
-        -Math.sin(flyYaw) * Math.cos(flyPitch),
-        Math.sin(flyPitch),
-        -Math.cos(flyYaw) * Math.cos(flyPitch)
-      ).normalize();
+    const camera = flyMode ? flyCamera : firstCamera;
+    return camera.getWorldDirection(new THREE.Vector3()).normalize();
+  }
+
+  function getGrenadeStart(direction) {
+    const start = flyMode ? flyCamera.position.clone() : car.position.clone().add(new THREE.Vector3(0, 1.5, 0));
+    return start.addScaledVector(direction, 2);
+  }
+
+  function getGrenadeVelocity(direction) {
+    const velocity = direction.clone().multiplyScalar(GRENADE_SPEED);
+    velocity.y += flyMode ? 2 : 5;
+    return velocity;
+  }
+
+  function updateTrajectory() {
+    const aiming = inventoryOpen && !mapOpen && (firstPerson || flyMode);
+    if (crosshairElement) crosshairElement.classList.toggle('hidden', !aiming);
+    trajectoryLine.visible = aiming && grenadeAmmo > 0;
+    if (!trajectoryLine.visible) return;
+    const direction = getAimDirection();
+    const point = getGrenadeStart(direction);
+    const velocity = getGrenadeVelocity(direction);
+    const step = 0.12;
+    let count = 0;
+    for (let i = 0; i < 24; i++) {
+      trajectoryPositions[i * 3] = point.x;
+      trajectoryPositions[i * 3 + 1] = point.y;
+      trajectoryPositions[i * 3 + 2] = point.z;
+      count++;
+      velocity.y -= 9.8 * step;
+      point.addScaledVector(velocity, step);
+      if (point.y <= sampleHeight(point.x, point.z) + 0.18) break;
     }
-    return new THREE.Vector3(-Math.sin(heading), 0, -Math.cos(heading));
+    trajectoryGeometry.setDrawRange(0, count);
+    trajectoryGeometry.attributes.position.needsUpdate = true;
   }
 
   function throwGrenade() {
@@ -945,12 +1024,9 @@
     grenadeAmmo--;
     const direction = getAimDirection();
     const mesh = new THREE.Mesh(grenadeGeometry, grenadeMaterial);
-    const start = flyMode ? flyCamera.position.clone() : car.position.clone().add(new THREE.Vector3(0, 1.5, 0));
-    mesh.position.copy(start).addScaledVector(direction, 2);
+    mesh.position.copy(getGrenadeStart(direction));
     scene.add(mesh);
-    const velocity = direction.clone().multiplyScalar(24);
-    velocity.y += flyMode ? 2 : 5;
-    grenades.push({ mesh, velocity, fuse: 3 });
+    grenades.push({ mesh, velocity: getGrenadeVelocity(direction), fuse: GRENADE_FUSE });
     updateHUD();
   }
 
@@ -959,13 +1035,17 @@
     if (index >= 0) grenades.splice(index, 1);
     const position = grenade.mesh.position.clone();
     scene.remove(grenade.mesh);
-    const radius = 12;
+    const radius = GRENADE_BLAST_RADIUS;
+    let destroyedCount = 0;
     for (const bounds of buildingBounds) {
       if (bounds.destroyed) continue;
       const dx = bounds.centerX - position.x;
       const dz = bounds.centerZ - position.z;
       const range = radius + bounds.radius;
-      if (dx * dx + dz * dz <= range * range) destroyBuilding(bounds, 20);
+      if (dx * dx + dz * dz <= range * range) {
+        destroyBuilding(bounds, 20);
+        destroyedCount++;
+      }
     }
     spawnDebris({ centerX: position.x, centerZ: position.z, radius: 4 }, 20);
     const material = new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.85 });
@@ -973,6 +1053,9 @@
     mesh.position.copy(position);
     scene.add(mesh);
     explosions.push({ mesh, life: 0.5, radius });
+    message = destroyedCount ? `BOOM! ${destroyedCount} BUILDING${destroyedCount === 1 ? '' : 'S'} DESTROYED` : 'BOOM!';
+    messageTimer = 1.5;
+    updateHUD();
     playCrashSound(1);
   }
 
@@ -1400,14 +1483,18 @@
     if (objectiveDistance <= 25) {
       landmark.visited = true;
       landmark.material.color.set(0x70e000);
+      const previousAmmo = grenadeAmmo;
+      grenadeAmmo = Math.min(MAX_GRENADE_AMMO, grenadeAmmo + 2);
+      const resupply = grenadeAmmo - previousAmmo;
+      const resupplyText = resupply ? `  +${resupply} GRENADES` : '';
       currentLandmark++;
       if (currentLandmark >= landmarks.length) {
-        message = 'TOUR COMPLETE!';
+        message = `TOUR COMPLETE!${resupplyText}`;
         messageTimer = 4;
         objectiveText = 'TOUR COMPLETE';
         objectiveDistance = 0;
       } else {
-        message = `VISITED: ${landmark.name}`;
+        message = `VISITED: ${landmark.name}${resupplyText}`;
         messageTimer = 2;
       }
     }
@@ -1463,6 +1550,14 @@
       flyPitch = clamp(flyPitch - event.movementY * 0.002, -1.45, 1.45);
       updateFlyRotation();
     }
+  }
+
+  function onMouseDown(event) {
+    if (event.button !== 0 || mapOpen || !flyMode || isTouchDevice) return;
+    if (event.target.closest && event.target.closest('button')) return;
+    initAudio();
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+    throwGrenade();
   }
 
   function bindTouchButton(id, onDown, onUp) {
@@ -1523,6 +1618,7 @@
     updateDebris(dt);
     updateGrenades(dt);
     updateExplosions(dt);
+    updateTrajectory();
     cullTimer += dt;
     if (cullTimer >= 0.25) {
       cullTimer = 0;
@@ -1540,8 +1636,10 @@
     buildTerrain();
     buildRoads();
     buildBuildings();
+    buildBuildingCollisionIndex();
     buildCar();
     computeSpawn();
+    updateBuildingVisibility(car.position);
     setupMapData();
     setupLandmarks();
     setupTouchControls();
@@ -1553,6 +1651,7 @@
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     document.addEventListener('mousemove', onMouseMove);
+    document.addEventListener('mousedown', onMouseDown);
     requestAnimationFrame(animate);
   }
 
@@ -1573,8 +1672,11 @@
       destroyed: buildingBounds.filter(bounds => bounds.destroyed).length,
       debris: debris.length,
       grenadeAmmo,
+      inventoryOpen,
       grenades: grenades.length,
-      explosions: explosions.length
+      explosions: explosions.length,
+      trajectoryVisible: trajectoryLine.visible,
+      collisionCells: buildingCollisionGrid.size
     })
   };
 
