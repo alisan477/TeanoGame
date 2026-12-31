@@ -26,8 +26,9 @@ Then open `http://localhost:8000/`.
 - `F`: exit the car and enter creative fly mode, or return to the car
 - In fly mode: mouse look, `WASD` to move, `Space` up, `Shift` down
 - `R`: reset the car
+- `T`: advance the time of day by 3 hours
 
-On touch devices (phones, tablets), on-screen buttons appear for steering, throttle, brake, handbrake, camera, fly mode, and map.
+On touch devices (phones, tablets), on-screen buttons appear for steering, throttle, brake, handbrake, camera, fly mode, map, and time.
 
 ## Features
 
@@ -35,12 +36,13 @@ On touch devices (phones, tablets), on-screen buttons appear for steering, throt
 - Speed-sensitive steering, smooth input, engine braking, and collision bounce
 - Engine sound and crash sound effects (Web Audio API)
 - Dynamic sun shadows, gradient sky, ACES filmic tone mapping
+- Automatic day/night cycle with sunset colors and car headlights at night
+- Six procedural facade styles and four terracotta roof styles
 - First-person, chase, and creative fly cameras
 - Full map with `M` and a minimap
 - Five-landmark tour with map markers, distances, and completion tracking
 - Real terrain elevation from Copernicus DEM
 - Lightweight static terrain and road rendering
-- Separate procedural wall and roof textures
 - Touch controls for phone and tablet browsers
 - 903 OpenStreetMap road segments clipped to the uploaded red-circle boundary and 2,309 Overture Maps building footprints
 
