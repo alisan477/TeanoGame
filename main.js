@@ -1,7 +1,7 @@
 (() => {
   const cityData = window.TEANO_CITY;
   const terrainData = window.TEANO_TERRAIN;
-  const buildingsData = window.OVERTURE_BUILDINGS;
+  const buildingsData = window.TEANO_BUILDINGS;
   const app = document.getElementById('app');
   const loading = document.getElementById('loading');
   const speedElement = document.getElementById('speed');
@@ -1073,9 +1073,9 @@
   }
 
   function setupLandmarks() {
-    const special = /church|chapel|cathedral|station|hospital|town hall|castle|palace|municipal/i;
-    const named = buildingsData.filter(building => building.name);
-    const chosen = named.filter(building => special.test(building.name)).slice(0, 5);
+    const special = /church|chapel|cathedral|station|hospital|town hall|castle|palace|municipal|chiesa|cattedrale|castello|basilica|santuario|ospedale|stazione|municipio|scuola|alberghiero|teatro|auditorium|carabinieri|luogo di culto/i;
+    const named = buildingsData.filter(building => building.name || building.use);
+    const chosen = named.filter(building => special.test(`${building.name || ''} ${building.use || ''}`)).sort((a, b) => Number(!!b.name) - Number(!!a.name)).slice(0, 5);
     if (chosen.length < 5) {
       const rest = named.filter(building => !chosen.includes(building)).sort((a, b) => {
         const aCenter = a.points.reduce((sum, point) => sum + point[0] * point[0] + point[1] * point[1], 0);
@@ -1113,7 +1113,7 @@
     group.add(sphere);
     scene.add(group);
     landmarks.push({
-      name: building.name || `Landmark ${landmarks.length + 1}`,
+      name: building.name || building.use || `Landmark ${landmarks.length + 1}`,
       position: group.position.clone(),
       visited: false,
       material
