@@ -15,9 +15,14 @@
     <div id="time">12:00</div>
     <div id="objective">TOUR</div>
   </div>
+  <div id="inventory">
+    <div id="inventory-title">INVENTORY [I]</div>
+    <div id="inventory-item">Grenade Launcher <span id="grenade-ammo">×6</span></div>
+    <div id="inventory-hint">G THROW</div>
+  </div>
   <canvas id="minimap" width="220" height="220"></canvas>
   <div id="message"></div>
-  <div id="controls">W/S DRIVE | A/D STEER | SPACE HANDBRAKE<br>F FLY | M MAP | C CAMERA | R RESET | T TIME</div>
+  <div id="controls">W/S DRIVE | A/D STEER | SPACE HANDBRAKE<br>F FLY | M MAP | C CAMERA | R RESET | T TIME<br>G GRENADE | I INVENTORY</div>
   <div id="map-overlay">
     <canvas id="map-canvas"></canvas>
     <div id="map-title">TEANO MAP - M TO CLOSE</div>
@@ -38,6 +43,8 @@
       <button id="btn-fly" class="touch-btn small">FLY</button>
       <button id="btn-map" class="touch-btn small">MAP</button>
       <button id="btn-time" class="touch-btn small">TIME</button>
+      <button id="btn-grenade" class="touch-btn small">GRENADE</button>
+      <button id="btn-inventory" class="touch-btn small">INV</button>
     </div>
   </div>
   <script src="vendor/three.min.js"></script>

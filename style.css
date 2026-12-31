@@ -55,6 +55,37 @@ canvas {
   max-width: 320px;
 }
 
+#inventory {
+  position: fixed;
+  top: 190px;
+  left: 20px;
+  background: rgba(0, 0, 0, 0.55);
+  padding: 10px 14px;
+  border-radius: 4px;
+  pointer-events: none;
+}
+
+#inventory.hidden {
+  display: none;
+}
+
+#inventory-title {
+  font-size: 14px;
+  color: #73d2de;
+}
+
+#inventory-item {
+  font-size: 16px;
+  margin-top: 6px;
+  color: #ffd166;
+}
+
+#inventory-hint {
+  font-size: 12px;
+  margin-top: 4px;
+  color: rgba(255, 255, 255, 0.75);
+}
+
 #minimap {
   position: fixed;
   top: 20px;
@@ -199,6 +230,12 @@ body.touch-device #controls {
     top: 10px;
     right: 10px;
   }
+  #inventory {
+    top: 150px;
+    left: 10px;
+    padding: 8px 10px;
+  }
+  #inventory-item { font-size: 14px; }
   #message { font-size: 20px; }
   .touch-btn { font-size: 16px; padding: 12px 16px; }
   .touch-btn.small { font-size: 11px; padding: 8px 10px; }
