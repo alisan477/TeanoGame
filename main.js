@@ -92,6 +92,9 @@
   let headlightBeam = null;
   const keys = {};
   const buildingBounds = [];
+  const debris = [];
+  const debrisGeometry = new THREE.BoxGeometry(0.45, 0.45, 0.45);
+  const debrisMaterials = [0xd9c7a3, 0xc9b18a, 0xb56a4a, 0x9e5944].map(color => new THREE.MeshLambertMaterial({ color }));
   const mapRoads = [];
   const mapBuildings = [];
   const mapBounds = { minX: 0, maxX: 0, minZ: 0, maxZ: 0 };
@@ -117,6 +120,7 @@
   let message = '';
   let messageTimer = 0;
   let uiTimer = 0;
+  let cullTimer = 1;
   let lastTime = performance.now();
   let timeOfDay = 12;
   const DAY_DURATION = 600;
@@ -693,10 +697,18 @@
   function buildBuildings() {
     const FACADE_VARIANTS = 6;
     const ROOF_VARIANTS = 4;
-    const wallGeometries = Array.from({ length: FACADE_VARIANTS }, () => []);
-    const roofGeometries = Array.from({ length: ROOF_VARIANTS }, () => []);
     const wallPalette = [0xd9c7a3, 0xc9b18a, 0xe0d2b4, 0xbfa58a];
     const roofPalette = [0xb56a4a, 0x9e5944, 0xc07a56, 0x8f4f3f];
+    const wallMaterials = Array.from({ length: FACADE_VARIANTS }, (_, style) => new THREE.MeshLambertMaterial({
+      vertexColors: true,
+      map: createFacadeTexture(style),
+      side: THREE.DoubleSide
+    }));
+    const roofMaterials = Array.from({ length: ROOF_VARIANTS }, (_, style) => new THREE.MeshLambertMaterial({
+      vertexColors: true,
+      map: createRoofTexture(style),
+      side: THREE.DoubleSide
+    }));
     buildingsData.forEach((building, index) => {
       const points = building.points;
       if (points.length < 4) return;
@@ -745,30 +757,38 @@
       }
       geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
       const { walls, roofs } = splitGeometryByNormal(geometry);
-      if (walls) wallGeometries[facadeStyle].push(walls);
-      if (roofs) roofGeometries[roofStyle].push(roofs);
-      buildingBounds.push({ minX, maxX, minZ, maxZ });
+      const group = new THREE.Group();
+      group.matrixAutoUpdate = false;
+      if (walls) {
+        const mesh = new THREE.Mesh(walls, wallMaterials[facadeStyle]);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.matrixAutoUpdate = false;
+        mesh.updateMatrix();
+        group.add(mesh);
+      }
+      if (roofs) {
+        const mesh = new THREE.Mesh(roofs, roofMaterials[roofStyle]);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.matrixAutoUpdate = false;
+        mesh.updateMatrix();
+        group.add(mesh);
+      }
+      group.updateMatrix();
+      scene.add(group);
+      buildingBounds.push({
+        minX,
+        maxX,
+        minZ,
+        maxZ,
+        centerX: (minX + maxX) / 2,
+        centerZ: (minZ + maxZ) / 2,
+        radius: Math.max(1, Math.hypot(maxX - minX, maxZ - minZ) / 2),
+        destroyed: false,
+        group
+      });
     });
-    for (let style = 0; style < FACADE_VARIANTS; style++) {
-      if (!wallGeometries[style].length) continue;
-      const material = new THREE.MeshLambertMaterial({
-        vertexColors: true,
-        map: createFacadeTexture(style),
-        side: THREE.DoubleSide
-      });
-      const mesh = addStaticMesh(mergeGeometries(wallGeometries[style]), material);
-      mesh.castShadow = true;
-    }
-    for (let style = 0; style < ROOF_VARIANTS; style++) {
-      if (!roofGeometries[style].length) continue;
-      const material = new THREE.MeshLambertMaterial({
-        vertexColors: true,
-        map: createRoofTexture(style),
-        side: THREE.DoubleSide
-      });
-      const mesh = addStaticMesh(mergeGeometries(roofGeometries[style]), material);
-      mesh.castShadow = true;
-    }
   }
 
   function buildCar() {
@@ -822,9 +842,76 @@
 
   function collides(x, z, radius = 1.2) {
     for (const bounds of buildingBounds) {
-      if (x > bounds.minX - radius && x < bounds.maxX + radius && z > bounds.minZ - radius && z < bounds.maxZ + radius) return true;
+      if (bounds.destroyed) continue;
+      if (x > bounds.minX - radius && x < bounds.maxX + radius && z > bounds.minZ - radius && z < bounds.maxZ + radius) return bounds;
     }
-    return false;
+    return null;
+  }
+
+  function spawnDebris(bounds, impact) {
+    const count = Math.min(24, Math.max(8, Math.floor(impact)));
+    const base = sampleHeight(bounds.centerX, bounds.centerZ);
+    for (let i = 0; i < count; i++) {
+      if (debris.length >= 120) {
+        const old = debris.shift();
+        scene.remove(old.mesh);
+      }
+      const mesh = new THREE.Mesh(debrisGeometry, debrisMaterials[i % debrisMaterials.length]);
+      const angle = Math.random() * Math.PI * 2;
+      const radius = bounds.radius * Math.random();
+      mesh.position.set(bounds.centerX + Math.cos(angle) * radius, base + 1 + Math.random() * 2, bounds.centerZ + Math.sin(angle) * radius);
+      mesh.scale.setScalar(0.6 + Math.random() * 0.8);
+      scene.add(mesh);
+      const speed = 2 + Math.random() * 4;
+      debris.push({
+        mesh,
+        velocity: new THREE.Vector3(Math.cos(angle) * speed, 3 + Math.random() * 4, Math.sin(angle) * speed),
+        spin: new THREE.Vector3((Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8),
+        life: 2 + Math.random()
+      });
+    }
+  }
+
+  function destroyBuilding(bounds, impact) {
+    if (bounds.destroyed) return;
+    bounds.destroyed = true;
+    if (bounds.group) bounds.group.visible = false;
+    spawnDebris(bounds, impact);
+  }
+
+  function updateDebris(dt) {
+    for (let i = debris.length - 1; i >= 0; i--) {
+      const item = debris[i];
+      item.life -= dt;
+      if (item.life <= 0) {
+        scene.remove(item.mesh);
+        debris.splice(i, 1);
+        continue;
+      }
+      item.velocity.y -= 9.8 * dt;
+      item.mesh.position.addScaledVector(item.velocity, dt);
+      item.mesh.rotation.x += item.spin.x * dt;
+      item.mesh.rotation.y += item.spin.y * dt;
+      item.mesh.rotation.z += item.spin.z * dt;
+      const ground = sampleHeight(item.mesh.position.x, item.mesh.position.z) + 0.2;
+      if (item.mesh.position.y < ground) {
+        item.mesh.position.y = ground;
+        item.velocity.y *= -0.25;
+        item.velocity.x *= 0.7;
+        item.velocity.z *= 0.7;
+      }
+    }
+  }
+
+  function updateBuildingVisibility(focus) {
+    const cullDistance = isTouchDevice ? 350 : 600;
+    for (const bounds of buildingBounds) {
+      if (!bounds.group) continue;
+      const dx = bounds.centerX - focus.x;
+      const dz = bounds.centerZ - focus.z;
+      const range = cullDistance + bounds.radius;
+      bounds.group.visible = !bounds.destroyed && dx * dx + dz * dz < range * range;
+    }
   }
 
   function isSpawnClear(midpoint, direction) {
@@ -910,17 +997,19 @@
     const next = car.position.clone().addScaledVector(forward, speed * dt);
     next.y = sampleHeight(next.x, next.z);
     crashCooldown = Math.max(0, crashCooldown - dt);
-    if (!collides(next.x, next.z)) {
+    const hit = collides(next.x, next.z);
+    if (!hit) {
       car.position.copy(next);
       bounceVel *= Math.max(0, 1 - 8 * dt);
       bounceOffset += bounceVel * dt;
       bounceOffset *= Math.max(0, 1 - 6 * dt);
     } else {
       const impact = Math.abs(speed);
+      if (impact > 8) destroyBuilding(hit, impact);
       bounceVel = -Math.sign(speed || 1) * impact * 0.4;
       speed = 0;
       if (crashCooldown <= 0 && impact > 3) {
-        playCrashSound(Math.min(impact / 20, 1));
+        playCrashSound(impact > 8 ? 1 : Math.min(impact / 20, 1));
         crashCooldown = 0.4;
       }
     }
@@ -1324,6 +1413,12 @@
       }
     }
     const focus = flyMode ? flyCamera.position : car.position;
+    updateDebris(dt);
+    cullTimer += dt;
+    if (cullTimer >= 0.25) {
+      cullTimer = 0;
+      updateBuildingVisibility(focus);
+    }
     updateDayNight(dt, focus);
     renderer.render(scene, activeCamera);
   }
@@ -1365,7 +1460,9 @@
       currentLandmark,
       buildings: buildingBounds.length,
       mapReady,
-      time: timeOfDay
+      time: timeOfDay,
+      destroyed: buildingBounds.filter(bounds => bounds.destroyed).length,
+      debris: debris.length
     })
   };
 
