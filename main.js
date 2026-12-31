@@ -15,11 +15,15 @@
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.1;
   app.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x9fc5e8);
-  scene.fog = new THREE.Fog(0x9fc5e8, 800, 4000);
+  scene.fog = new THREE.Fog(0xa8c8e8, 600, 3500);
 
   const firstCamera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.05, 5000);
   const chaseCamera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 5000);
@@ -27,11 +31,59 @@
   scene.add(flyCamera);
   let activeCamera = firstCamera;
 
-  const hemisphere = new THREE.HemisphereLight(0xffffff, 0x445566, 0.8);
+  const hemisphere = new THREE.HemisphereLight(0xbbddff, 0x445566, 0.55);
   scene.add(hemisphere);
-  const sun = new THREE.DirectionalLight(0xffffff, 1.0);
+  const sun = new THREE.DirectionalLight(0xfff4e0, 1.6);
   sun.position.set(-500, 1000, 500);
+  sun.castShadow = true;
+  sun.shadow.mapSize.width = 2048;
+  sun.shadow.mapSize.height = 2048;
+  sun.shadow.camera.near = 0.5;
+  sun.shadow.camera.far = 3000;
+  sun.shadow.camera.left = -600;
+  sun.shadow.camera.right = 600;
+  sun.shadow.camera.top = 600;
+  sun.shadow.camera.bottom = -600;
+  sun.shadow.bias = -0.0005;
   scene.add(sun);
+  scene.add(sun.target);
+
+  function addSky() {
+    const skyGeo = new THREE.SphereGeometry(4500, 32, 15);
+    const skyMat = new THREE.ShaderMaterial({
+      uniforms: {
+        topColor: { value: new THREE.Color(0x2a4a8a) },
+        bottomColor: { value: new THREE.Color(0xcfe8ff) },
+        offset: { value: 120 },
+        exponent: { value: 0.7 }
+      },
+      vertexShader: `
+        varying vec3 vWorldPosition;
+        void main() {
+          vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+          vWorldPosition = worldPosition.xyz;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 topColor;
+        uniform vec3 bottomColor;
+        uniform float offset;
+        uniform float exponent;
+        varying vec3 vWorldPosition;
+        void main() {
+          float h = normalize(vWorldPosition + vec3(0.0, offset, 0.0)).y;
+          gl_FragColor = vec4(mix(bottomColor, topColor, max(pow(max(h, 0.0), exponent), 0.0)), 1.0);
+        }
+      `,
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false
+    });
+    const sky = new THREE.Mesh(skyGeo, skyMat);
+    scene.add(sky);
+  }
+  addSky();
 
   const car = new THREE.Group();
   scene.add(car);
@@ -43,6 +95,10 @@
   let mapReady = false;
   let speed = 0;
   let heading = 0;
+  let steerSmoothed = 0;
+  let bounceVel = 0;
+  let bounceOffset = 0;
+  let crashCooldown = 0;
   let firstPerson = true;
   let flyMode = false;
   let mapOpen = false;
@@ -59,6 +115,69 @@
   let messageTimer = 0;
   let uiTimer = 0;
   let lastTime = performance.now();
+
+  const touchState = { throttle: false, brake: false, left: false, right: false, handbrake: false };
+  const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+
+  let audioCtx = null;
+  let engineOsc = null;
+  let engineGain = null;
+  let engineFilter = null;
+  let audioReady = false;
+
+  function initAudio() {
+    if (audioReady) return;
+    try {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      engineOsc = audioCtx.createOscillator();
+      engineOsc.type = 'sawtooth';
+      engineOsc.frequency.value = 60;
+      engineFilter = audioCtx.createBiquadFilter();
+      engineFilter.type = 'lowpass';
+      engineFilter.frequency.value = 400;
+      engineFilter.Q.value = 2;
+      engineGain = audioCtx.createGain();
+      engineGain.gain.value = 0;
+      engineOsc.connect(engineFilter);
+      engineFilter.connect(engineGain);
+      engineGain.connect(audioCtx.destination);
+      engineOsc.start();
+      audioReady = true;
+    } catch (e) { /* audio not available */ }
+  }
+
+  function updateEngineSound(speedRatio, throttle) {
+    if (!audioReady || !audioCtx) return;
+    const now = audioCtx.currentTime;
+    const targetFreq = 55 + speedRatio * 180 + (throttle ? 20 : 0);
+    const targetGain = 0.04 + speedRatio * 0.08 + (throttle ? 0.03 : 0);
+    const targetFilter = 300 + speedRatio * 1200;
+    engineOsc.frequency.setTargetAtTime(targetFreq, now, 0.08);
+    engineGain.gain.setTargetAtTime(targetGain, now, 0.1);
+    engineFilter.frequency.setTargetAtTime(targetFilter, now, 0.1);
+  }
+
+  function playCrashSound(intensity) {
+    if (!audioReady || !audioCtx) return;
+    const now = audioCtx.currentTime;
+    const bufferSize = Math.floor(audioCtx.sampleRate * 0.25);
+    const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufferSize, 2);
+    }
+    const noise = audioCtx.createBufferSource();
+    noise.buffer = buffer;
+    const gain = audioCtx.createGain();
+    gain.gain.value = intensity * 0.4;
+    const filter = audioCtx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 800;
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(audioCtx.destination);
+    noise.start(now);
+  }
 
   function clamp(value, min, max) {
     return Math.max(min, Math.min(max, value));
@@ -106,6 +225,7 @@
     const mesh = new THREE.Mesh(geometry, material);
     mesh.matrixAutoUpdate = false;
     mesh.updateMatrix();
+    mesh.receiveShadow = true;
     scene.add(mesh);
     return mesh;
   }
@@ -406,7 +526,8 @@
         map: createFacadeTexture(),
         side: THREE.DoubleSide
       });
-      addStaticMesh(mergeGeometries(wallGeometries), material);
+      const mesh = addStaticMesh(mergeGeometries(wallGeometries), material);
+      mesh.castShadow = true;
     }
     if (roofGeometries.length) {
       const material = new THREE.MeshLambertMaterial({
@@ -414,7 +535,8 @@
         map: createRoofTexture(),
         side: THREE.DoubleSide
       });
-      addStaticMesh(mergeGeometries(roofGeometries), material);
+      const mesh = addStaticMesh(mergeGeometries(roofGeometries), material);
+      mesh.castShadow = true;
     }
   }
 
@@ -426,6 +548,7 @@
     function box(width, height, depth, x, y, z, material) {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
       mesh.position.set(x, y, z);
+      mesh.castShadow = true;
       car.add(mesh);
     }
     box(1.8, 0.6, 4, 0, 0.65, 0, bodyMaterial);
@@ -438,6 +561,7 @@
         const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.25, 12), wheelMaterial);
         wheel.rotation.z = Math.PI / 2;
         wheel.position.set(x, 0.35, z);
+        wheel.castShadow = true;
         car.add(wheel);
         const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.27, 12), rimMaterial);
         rim.rotation.z = Math.PI / 2;
@@ -512,40 +636,67 @@
   }
 
   function updateCar(dt) {
-    const throttle = keys.KeyW || keys.ArrowUp ? 1 : 0;
-    const brake = keys.KeyS || keys.ArrowDown ? 1 : 0;
-    let steer = 0;
-    if (keys.KeyA || keys.ArrowLeft) steer -= 1;
-    if (keys.KeyD || keys.ArrowRight) steer += 1;
-    const handbrake = !!keys.Space;
+    const throttle = keys.KeyW || keys.ArrowUp || touchState.throttle ? 1 : 0;
+    const brake = keys.KeyS || keys.ArrowDown || touchState.brake ? 1 : 0;
+    let steerInput = 0;
+    if (keys.KeyA || keys.ArrowLeft || touchState.left) steerInput -= 1;
+    if (keys.KeyD || keys.ArrowRight || touchState.right) steerInput += 1;
+    const handbrake = !!keys.Space || touchState.handbrake;
+
+    steerSmoothed = moveToward(steerSmoothed, steerInput, 6 * dt);
+
     if (handbrake) {
-      speed = moveToward(speed, 0, 25 * dt);
+      speed = moveToward(speed, 0, 22 * dt);
+    } else if (throttle && !brake) {
+      const speedRatio = clamp(speed / 33, 0, 1);
+      speed += (9.5 * (1 - speedRatio * 0.7)) * dt;
+    } else if (brake && !throttle) {
+      if (speed > 0.5) {
+        speed -= 16 * dt;
+      } else {
+        speed -= 6 * dt;
+      }
     } else {
-      if (throttle) speed += 12 * dt;
-      if (brake) speed -= 18 * dt;
-      if (!throttle && !brake) speed = moveToward(speed, 0, 4 * dt);
+      const engineBrake = 1.2 + Math.abs(speed) * 0.08;
+      speed = moveToward(speed, 0, engineBrake * dt);
     }
-    speed = clamp(speed, -8, 30);
-    if (Math.abs(speed) > 0.1 && Math.abs(steer) > 0.01) {
+    speed = clamp(speed, -8, 33);
+
+    if (Math.abs(speed) > 0.15 && Math.abs(steerSmoothed) > 0.01) {
       const direction = speed >= 0 ? 1 : -1;
-      const turnRate = handbrake ? 2 : 1.2;
-      heading -= steer * dt * turnRate * clamp(Math.abs(speed) / 10, 0, 1) * direction;
+      const speedFactor = clamp(Math.abs(speed) / 6, 0, 1) * (1 - clamp((Math.abs(speed) - 18) / 30, 0, 0.55));
+      const turnRate = handbrake ? 2.4 : 1.5;
+      heading -= steerSmoothed * dt * turnRate * speedFactor * direction;
     }
     car.rotation.y = heading;
+
     const forward = new THREE.Vector3(-Math.sin(heading), 0, -Math.cos(heading));
     const next = car.position.clone().addScaledVector(forward, speed * dt);
     next.y = sampleHeight(next.x, next.z);
+    crashCooldown = Math.max(0, crashCooldown - dt);
     if (!collides(next.x, next.z)) {
       car.position.copy(next);
+      bounceVel *= Math.max(0, 1 - 8 * dt);
+      bounceOffset += bounceVel * dt;
+      bounceOffset *= Math.max(0, 1 - 6 * dt);
     } else {
-      speed = moveToward(speed, 0, 25 * dt);
+      const impact = Math.abs(speed);
+      bounceVel = -Math.sign(speed || 1) * impact * 0.4;
+      speed = 0;
+      if (crashCooldown <= 0 && impact > 3) {
+        playCrashSound(Math.min(impact / 20, 1));
+        crashCooldown = 0.4;
+      }
     }
-    car.position.y = sampleHeight(car.position.x, car.position.z);
-    const ratio = clamp(Math.abs(speed) / 30, 0, 1);
-    firstCamera.fov = lerp(75, 85, ratio);
-    chaseCamera.fov = lerp(60, 70, ratio);
+    car.position.y = sampleHeight(car.position.x, car.position.z) + bounceOffset;
+
+    const ratio = clamp(Math.abs(speed) / 33, 0, 1);
+    firstCamera.fov = lerp(72, 82, ratio);
+    chaseCamera.fov = lerp(58, 68, ratio);
     firstCamera.updateProjectionMatrix();
     chaseCamera.updateProjectionMatrix();
+
+    updateEngineSound(Math.abs(speed) / 33, throttle);
   }
 
   function updateFlyRotation() {
@@ -561,11 +712,11 @@
     const forward = new THREE.Vector3(-Math.sin(flyYaw), 0, -Math.cos(flyYaw));
     const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
     const move = new THREE.Vector3();
-    if (keys.KeyW || keys.ArrowUp) move.add(forward);
-    if (keys.KeyS || keys.ArrowDown) move.sub(forward);
-    if (keys.KeyD || keys.ArrowRight) move.add(right);
-    if (keys.KeyA || keys.ArrowLeft) move.sub(right);
-    if (keys.Space) move.y += 1;
+    if (keys.KeyW || keys.ArrowUp || touchState.throttle) move.add(forward);
+    if (keys.KeyS || keys.ArrowDown || touchState.brake) move.sub(forward);
+    if (keys.KeyD || keys.ArrowRight || touchState.right) move.add(right);
+    if (keys.KeyA || keys.ArrowLeft || touchState.left) move.sub(right);
+    if (keys.Space || touchState.handbrake) move.y += 1;
     if (keys.ShiftLeft || keys.ShiftRight) move.y -= 1;
     if (move.lengthSq() > 0) flyCamera.position.addScaledVector(move.normalize(), flySpeed * dt);
     flyCamera.position.x = clamp(flyCamera.position.x, terrainData.min_x, terrainData.max_x);
@@ -850,6 +1001,8 @@
   }
 
   function onKeyDown(event) {
+    initAudio();
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
     keys[event.code] = true;
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.code)) event.preventDefault();
     if (event.repeat) return;
@@ -879,6 +1032,32 @@
     }
   }
 
+  function bindTouchButton(id, onDown, onUp) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const down = (e) => { e.preventDefault(); initAudio(); if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume(); onDown(); };
+    const up = (e) => { e.preventDefault(); onUp(); };
+    el.addEventListener('touchstart', down, { passive: false });
+    el.addEventListener('touchend', up, { passive: false });
+    el.addEventListener('touchcancel', up, { passive: false });
+    el.addEventListener('mousedown', down);
+    el.addEventListener('mouseup', up);
+    el.addEventListener('mouseleave', up);
+  }
+
+  function setupTouchControls() {
+    if (!isTouchDevice) return;
+    document.body.classList.add('touch-device');
+    bindTouchButton('btn-throttle', () => touchState.throttle = true, () => touchState.throttle = false);
+    bindTouchButton('btn-brake', () => touchState.brake = true, () => touchState.brake = false);
+    bindTouchButton('btn-left', () => touchState.left = true, () => touchState.left = false);
+    bindTouchButton('btn-right', () => touchState.right = true, () => touchState.right = false);
+    bindTouchButton('btn-handbrake', () => touchState.handbrake = true, () => touchState.handbrake = false);
+    bindTouchButton('btn-fly', () => toggleFly(), () => {});
+    bindTouchButton('btn-map', () => toggleMap(), () => {});
+    bindTouchButton('btn-camera', () => toggleCamera(), () => {});
+  }
+
   function onResize() {
     renderer.setSize(window.innerWidth, window.innerHeight);
     for (const camera of [firstCamera, chaseCamera, flyCamera]) {
@@ -904,6 +1083,9 @@
         drawMinimap();
       }
     }
+    const focus = flyMode ? flyCamera.position : car.position;
+    sun.target.position.copy(focus);
+    sun.position.set(focus.x - 500, focus.y + 1000, focus.z + 500);
     renderer.render(scene, activeCamera);
   }
 
@@ -919,6 +1101,7 @@
     computeSpawn();
     setupMapData();
     setupLandmarks();
+    setupTouchControls();
     loading.style.display = 'none';
     updateHUD();
     drawMinimap();

@@ -27,15 +27,21 @@ Then open `http://localhost:8000/`.
 - In fly mode: mouse look, `WASD` to move, `Space` up, `Shift` down
 - `R`: reset the car
 
+On touch devices (phones, tablets), on-screen buttons appear for steering, throttle, brake, handbrake, camera, fly mode, and map.
+
 ## Features
 
 - Arcade driving with terrain following and building collisions
+- Speed-sensitive steering, smooth input, engine braking, and collision bounce
+- Engine sound and crash sound effects (Web Audio API)
+- Dynamic sun shadows, gradient sky, ACES filmic tone mapping
 - First-person, chase, and creative fly cameras
 - Full map with `M` and a minimap
 - Five-landmark tour with map markers, distances, and completion tracking
 - Real terrain elevation from Copernicus DEM
 - Lightweight static terrain and road rendering
 - Separate procedural wall and roof textures
+- Touch controls for phone and tablet browsers
 - 903 OpenStreetMap road segments clipped to the uploaded red-circle boundary and 2,309 Overture Maps building footprints
 
 ## Prototype Scope
