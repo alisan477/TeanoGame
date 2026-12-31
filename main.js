@@ -6,6 +6,7 @@
   const loading = document.getElementById('loading');
   const speedElement = document.getElementById('speed');
   const modeElement = document.getElementById('mode');
+  const timeElement = document.getElementById('time');
   const objectiveElement = document.getElementById('objective');
   const messageElement = document.getElementById('message');
   const mapOverlay = document.getElementById('map-overlay');
@@ -82,11 +83,13 @@
     });
     const sky = new THREE.Mesh(skyGeo, skyMat);
     scene.add(sky);
+    return skyMat;
   }
-  addSky();
+  const skyMaterial = addSky();
 
   const car = new THREE.Group();
   scene.add(car);
+  let headlightBeam = null;
   const keys = {};
   const buildingBounds = [];
   const mapRoads = [];
@@ -115,6 +118,25 @@
   let messageTimer = 0;
   let uiTimer = 0;
   let lastTime = performance.now();
+  let timeOfDay = 12;
+  const DAY_DURATION = 600;
+  const dayNight = {
+    topDay: new THREE.Color(0x2a4a8a),
+    bottomDay: new THREE.Color(0xcfe8ff),
+    topSunset: new THREE.Color(0x5a3a6a),
+    bottomSunset: new THREE.Color(0xf2a65a),
+    topNight: new THREE.Color(0x050914),
+    bottomNight: new THREE.Color(0x182238),
+    sunDay: new THREE.Color(0xfff4e0),
+    sunSet: new THREE.Color(0xff9a4a),
+    hemiDay: new THREE.Color(0xbbddff),
+    hemiNight: new THREE.Color(0x26334d),
+    groundDay: new THREE.Color(0x445566),
+    groundNight: new THREE.Color(0x11151f),
+    direction: new THREE.Vector3(),
+    top: new THREE.Color(),
+    bottom: new THREE.Color()
+  };
 
   const touchState = { throttle: false, brake: false, left: false, right: false, handbrake: false };
   const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
@@ -177,6 +199,47 @@
     filter.connect(gain);
     gain.connect(audioCtx.destination);
     noise.start(now);
+  }
+
+  function updateDayNight(dt, focus) {
+    timeOfDay = (timeOfDay + dt * 24 / DAY_DURATION) % 24;
+    const angle = (timeOfDay - 6) / 24 * Math.PI * 2;
+    const sunHeight = Math.sin(angle);
+    const daylight = clamp((sunHeight + 0.12) / 0.35, 0, 1);
+    const twilight = clamp(1 - Math.abs(sunHeight) / 0.22, 0, 1);
+
+    dayNight.direction.set(Math.cos(angle), sunHeight, 0.35).normalize();
+    sun.target.position.copy(focus);
+    sun.position.copy(focus).addScaledVector(dayNight.direction, 1000);
+    sun.visible = daylight > 0.02;
+    sun.intensity = daylight * 1.6;
+    sun.color.copy(dayNight.sunDay).lerp(dayNight.sunSet, twilight);
+
+    hemisphere.intensity = lerp(0.18, 0.55, daylight);
+    hemisphere.color.copy(dayNight.hemiNight).lerp(dayNight.hemiDay, daylight);
+    hemisphere.groundColor.copy(dayNight.groundNight).lerp(dayNight.groundDay, daylight);
+
+    dayNight.top.copy(dayNight.topNight).lerp(dayNight.topDay, daylight).lerp(dayNight.topSunset, twilight * 0.55);
+    dayNight.bottom.copy(dayNight.bottomNight).lerp(dayNight.bottomDay, daylight).lerp(dayNight.bottomSunset, twilight * 0.75);
+    skyMaterial.uniforms.topColor.value.copy(dayNight.top);
+    skyMaterial.uniforms.bottomColor.value.copy(dayNight.bottom);
+    scene.background.copy(dayNight.bottom);
+    scene.fog.color.copy(dayNight.bottom);
+    renderer.toneMappingExposure = lerp(0.85, 1.1, daylight);
+
+    if (headlightBeam) headlightBeam.intensity = (1 - daylight) * 2.4;
+  }
+
+  function formatTime(hour) {
+    const whole = Math.floor(hour) % 24;
+    const minutes = Math.floor((hour - Math.floor(hour)) * 60);
+    return `${String(whole).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+  }
+
+  function advanceTime(hours) {
+    timeOfDay = (timeOfDay + hours + 24) % 24;
+    updateDayNight(0, flyMode ? flyCamera.position : car.position);
+    updateHUD();
   }
 
   function clamp(value, min, max) {
@@ -331,42 +394,103 @@
     addStaticMesh(geometry, material);
   }
 
-  function createFacadeTexture() {
+  function createFacadeTexture(variant) {
+    const styles = [
+      { base: '#f0eadc', shutter: '#61745a', frame: '#f8f5ee', cols: 2, rows: 2, balcony: false, stone: false },
+      { base: '#e9e2d4', shutter: '#7a5b45', frame: '#fffaf0', cols: 3, rows: 2, balcony: true, stone: true },
+      { base: '#f3eee4', shutter: '#4f6f73', frame: '#f4f0e6', cols: 2, rows: 3, balcony: false, stone: false },
+      { base: '#e6ddcf', shutter: '#6b5540', frame: '#f7f1e5', cols: 3, rows: 3, balcony: false, stone: true },
+      { base: '#f1e7d8', shutter: '#556b4f', frame: '#fff8ec', cols: 2, rows: 2, balcony: true, stone: false },
+      { base: '#ece4d8', shutter: '#765044', frame: '#f8f2e8', cols: 3, rows: 2, balcony: false, stone: false }
+    ];
+    const style = styles[variant % styles.length];
     const canvas = document.createElement('canvas');
-    canvas.width = 256;
-    canvas.height = 256;
+    canvas.width = 512;
+    canvas.height = 512;
     const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#eee9df';
-    ctx.fillRect(0, 0, 256, 256);
-    for (let i = 0; i < 900; i++) {
-      const x = (i * 73) % 256;
-      const y = (i * 151) % 256;
-      const shade = 205 + (i % 30);
-      ctx.fillStyle = `rgba(${shade},${shade - 5},${shade - 12},0.16)`;
-      ctx.fillRect(x, y, 2, 2);
+    ctx.fillStyle = style.base;
+    ctx.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 1800; i++) {
+      const x = (i * 73 + variant * 41) % 512;
+      const y = (i * 151 + variant * 67) % 512;
+      const shade = 190 + ((i + variant * 19) % 45);
+      ctx.fillStyle = `rgba(${shade},${shade - 4},${shade - 10},0.10)`;
+      ctx.fillRect(x, y, 3, 3);
     }
-    ctx.fillStyle = 'rgba(120,110,95,0.16)';
-    ctx.fillRect(0, 124, 256, 3);
-    for (let row = 0; row < 2; row++) {
-      for (let col = 0; col < 2; col++) {
-        const x = 36 + col * 128;
-        const y = 28 + row * 128;
-        ctx.fillStyle = '#f7f4ec';
-        ctx.fillRect(x - 5, y - 5, 62, 82);
-        ctx.fillStyle = '#6f7f68';
-        ctx.fillRect(x - 14, y, 10, 70);
-        ctx.fillRect(x + 52, y, 10, 70);
-        const glass = ctx.createLinearGradient(x, y, x + 52, y + 70);
-        glass.addColorStop(0, '#426078');
+    ctx.fillStyle = 'rgba(90,75,60,0.12)';
+    for (let row = 1; row < style.rows; row++) {
+      ctx.fillRect(0, row * 512 / style.rows, 512, 3);
+    }
+    if (style.stone) {
+      ctx.fillStyle = 'rgba(110,100,88,0.22)';
+      ctx.fillRect(0, 472, 512, 40);
+      ctx.strokeStyle = 'rgba(80,70,60,0.25)';
+      ctx.lineWidth = 2;
+      for (let x = 0; x < 512; x += 64) {
+        ctx.beginPath();
+        ctx.moveTo(x, 472);
+        ctx.lineTo(x, 512);
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.moveTo(0, 492);
+      ctx.lineTo(512, 492);
+      ctx.stroke();
+    }
+    const cellW = 512 / style.cols;
+    const cellH = 512 / style.rows;
+    const windowW = style.cols === 3 ? 54 : 72;
+    const windowH = style.rows === 3 ? 82 : 112;
+    for (let row = 0; row < style.rows; row++) {
+      for (let col = 0; col < style.cols; col++) {
+        const x = col * cellW + (cellW - windowW) / 2;
+        const y = row * cellH + (cellH - windowH) / 2 - 8;
+        ctx.fillStyle = 'rgba(70,60,50,0.18)';
+        ctx.fillRect(x - 12, y - 14, windowW + 24, 10);
+        ctx.fillStyle = style.frame;
+        ctx.fillRect(x - 8, y - 8, windowW + 16, windowH + 16);
+        const shutterW = Math.max(12, windowW * 0.26);
+        ctx.fillStyle = style.shutter;
+        ctx.fillRect(x - 8 - shutterW, y, shutterW, windowH);
+        ctx.fillRect(x + windowW + 8, y, shutterW, windowH);
+        ctx.fillStyle = 'rgba(0,0,0,0.18)';
+        for (let sy = y + 8; sy < y + windowH; sy += 12) {
+          ctx.fillRect(x - 8 - shutterW, sy, shutterW, 2);
+          ctx.fillRect(x + windowW + 8, sy, shutterW, 2);
+        }
+        const glass = ctx.createLinearGradient(x, y, x + windowW, y + windowH);
+        glass.addColorStop(0, '#8295a3');
+        glass.addColorStop(0.45, '#405868');
         glass.addColorStop(1, '#172b3d');
         ctx.fillStyle = glass;
-        ctx.fillRect(x, y, 52, 70);
-        ctx.fillStyle = '#f7f4ec';
-        ctx.fillRect(x + 24, y, 4, 70);
-        ctx.fillRect(x, y + 32, 52, 4);
-        ctx.fillStyle = '#d8d0c2';
-        ctx.fillRect(x - 8, y + 72, 68, 7);
-        ctx.fillRect(x - 8, y - 10, 68, 5);
+        ctx.fillRect(x, y, windowW, windowH);
+        ctx.fillStyle = style.frame;
+        ctx.fillRect(x + windowW / 2 - 3, y, 6, windowH);
+        ctx.fillRect(x, y + windowH / 2 - 3, windowW, 6);
+        ctx.fillStyle = '#cfc4b2';
+        ctx.fillRect(x - 12, y + windowH + 8, windowW + 24, 10);
+        ctx.fillStyle = 'rgba(60,50,40,0.25)';
+        ctx.fillRect(x - 12, y + windowH + 18, windowW + 24, 4);
+        if (style.balcony) {
+          const railY = y + windowH + 24;
+          ctx.strokeStyle = '#3d3a36';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.moveTo(x - 18, railY);
+          ctx.lineTo(x + windowW + 18, railY);
+          ctx.stroke();
+          ctx.lineWidth = 2;
+          for (let rx = x - 14; rx <= x + windowW + 14; rx += 14) {
+            ctx.beginPath();
+            ctx.moveTo(rx, railY);
+            ctx.lineTo(rx, railY + 28);
+            ctx.stroke();
+          }
+          ctx.beginPath();
+          ctx.moveTo(x - 18, railY + 28);
+          ctx.lineTo(x + windowW + 18, railY + 28);
+          ctx.stroke();
+        }
       }
     }
     const texture = new THREE.CanvasTexture(canvas);
@@ -377,24 +501,47 @@
     return texture;
   }
 
-  function createRoofTexture() {
+  function createRoofTexture(variant) {
+    const styles = [
+      { size: 32, shade: 218 },
+      { size: 40, shade: 205 },
+      { size: 28, shade: 228 },
+      { size: 36, shade: 198 }
+    ];
+    const style = styles[variant % styles.length];
     const canvas = document.createElement('canvas');
-    canvas.width = 128;
-    canvas.height = 128;
+    canvas.width = 256;
+    canvas.height = 256;
     const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#d8d8d8';
-    ctx.fillRect(0, 0, 128, 128);
-    for (let row = 0; row < 8; row++) {
-      const y = row * 16;
-      for (let col = -1; col < 9; col++) {
-        const x = col * 16 + (row % 2) * 8;
-        const shade = 190 + ((row * 7 + col * 13 + 35) % 35);
-        ctx.fillStyle = `rgb(${shade},${shade},${shade})`;
-        ctx.fillRect(x + 1, y + 1, 14, 14);
-        ctx.fillStyle = 'rgba(70,70,70,0.35)';
-        ctx.fillRect(x, y, 16, 2);
-        ctx.fillRect(x, y, 2, 16);
+    ctx.fillStyle = '#c9b8a8';
+    ctx.fillRect(0, 0, 256, 256);
+    const rows = Math.ceil(256 / style.size) + 1;
+    const cols = Math.ceil(256 / style.size) + 2;
+    for (let row = -1; row < rows; row++) {
+      const y = row * style.size;
+      for (let col = -1; col < cols; col++) {
+        const x = col * style.size + (row % 2) * style.size / 2;
+        const shade = style.shade + ((row * 7 + col * 13 + variant * 17) % 31) - 15;
+        ctx.fillStyle = `rgb(${shade},${shade - 8},${shade - 14})`;
+        ctx.beginPath();
+        ctx.moveTo(x + 1, y + style.size);
+        ctx.lineTo(x + 1, y + style.size * 0.35);
+        ctx.quadraticCurveTo(x + style.size / 2, y - 4, x + style.size - 1, y + style.size * 0.35);
+        ctx.lineTo(x + style.size - 1, y + style.size);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(70,45,35,0.35)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(255,255,255,0.16)';
+        ctx.fillRect(x + 4, y + style.size * 0.35, style.size - 8, 3);
       }
+    }
+    for (let i = 0; i < 180; i++) {
+      const x = (i * 37 + variant * 29) % 256;
+      const y = (i * 83 + variant * 47) % 256;
+      ctx.fillStyle = 'rgba(70,85,55,0.08)';
+      ctx.fillRect(x, y, 4, 4);
     }
     const texture = new THREE.CanvasTexture(canvas);
     texture.wrapS = THREE.RepeatWrapping;
@@ -466,13 +613,17 @@
   }
 
   function buildBuildings() {
-    const wallGeometries = [];
-    const roofGeometries = [];
+    const FACADE_VARIANTS = 6;
+    const ROOF_VARIANTS = 4;
+    const wallGeometries = Array.from({ length: FACADE_VARIANTS }, () => []);
+    const roofGeometries = Array.from({ length: ROOF_VARIANTS }, () => []);
     const wallPalette = [0xd9c7a3, 0xc9b18a, 0xe0d2b4, 0xbfa58a];
     const roofPalette = [0xb56a4a, 0x9e5944, 0xc07a56, 0x8f4f3f];
     buildingsData.forEach((building, index) => {
       const points = building.points;
       if (points.length < 4) return;
+      const facadeStyle = (index * 17 + 3) % FACADE_VARIANTS;
+      const roofStyle = (index * 11 + 5) % ROOF_VARIANTS;
       let minX = Infinity;
       let maxX = -Infinity;
       let minZ = Infinity;
@@ -516,26 +667,28 @@
       }
       geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
       const { walls, roofs } = splitGeometryByNormal(geometry);
-      if (walls) wallGeometries.push(walls);
-      if (roofs) roofGeometries.push(roofs);
+      if (walls) wallGeometries[facadeStyle].push(walls);
+      if (roofs) roofGeometries[roofStyle].push(roofs);
       buildingBounds.push({ minX, maxX, minZ, maxZ });
     });
-    if (wallGeometries.length) {
+    for (let style = 0; style < FACADE_VARIANTS; style++) {
+      if (!wallGeometries[style].length) continue;
       const material = new THREE.MeshLambertMaterial({
         vertexColors: true,
-        map: createFacadeTexture(),
+        map: createFacadeTexture(style),
         side: THREE.DoubleSide
       });
-      const mesh = addStaticMesh(mergeGeometries(wallGeometries), material);
+      const mesh = addStaticMesh(mergeGeometries(wallGeometries[style]), material);
       mesh.castShadow = true;
     }
-    if (roofGeometries.length) {
+    for (let style = 0; style < ROOF_VARIANTS; style++) {
+      if (!roofGeometries[style].length) continue;
       const material = new THREE.MeshLambertMaterial({
         vertexColors: true,
-        map: createRoofTexture(),
+        map: createRoofTexture(style),
         side: THREE.DoubleSide
       });
-      const mesh = addStaticMesh(mergeGeometries(roofGeometries), material);
+      const mesh = addStaticMesh(mergeGeometries(roofGeometries[style]), material);
       mesh.castShadow = true;
     }
   }
@@ -577,6 +730,11 @@
       taillight.position.set(x, 0.75, 2.02);
       car.add(taillight);
     }
+    headlightBeam = new THREE.SpotLight(0xfff1c0, 0, 120, Math.PI / 5, 0.45, 1);
+    headlightBeam.position.set(0, 0.8, -2);
+    headlightBeam.target.position.set(0, 0.2, -25);
+    car.add(headlightBeam);
+    car.add(headlightBeam.target);
     car.add(firstCamera);
     firstCamera.position.set(0, 1.65, -1.1);
     car.add(chaseCamera);
@@ -992,6 +1150,7 @@
   function updateHUD() {
     speedElement.textContent = `${Math.round(flyMode ? 0 : Math.abs(speed) * 3.6)} KM/H`;
     modeElement.textContent = flyMode ? 'FLY MODE' : (firstPerson ? 'FIRST PERSON' : 'CHASE CAMERA');
+    timeElement.textContent = formatTime(timeOfDay);
     if (currentLandmark >= landmarks.length) {
       objectiveElement.textContent = 'TOUR COMPLETE!';
     } else {
@@ -1017,6 +1176,8 @@
       toggleCamera();
     } else if (event.code === 'KeyR' && !flyMode && !mapOpen) {
       resetCar();
+    } else if (event.code === 'KeyT' && !mapOpen) {
+      advanceTime(3);
     }
   }
 
@@ -1056,6 +1217,7 @@
     bindTouchButton('btn-fly', () => toggleFly(), () => {});
     bindTouchButton('btn-map', () => toggleMap(), () => {});
     bindTouchButton('btn-camera', () => toggleCamera(), () => {});
+    bindTouchButton('btn-time', () => advanceTime(3), () => {});
   }
 
   function onResize() {
@@ -1084,8 +1246,7 @@
       }
     }
     const focus = flyMode ? flyCamera.position : car.position;
-    sun.target.position.copy(focus);
-    sun.position.set(focus.x - 500, focus.y + 1000, focus.z + 500);
+    updateDayNight(dt, focus);
     renderer.render(scene, activeCamera);
   }
 
@@ -1102,6 +1263,7 @@
     setupMapData();
     setupLandmarks();
     setupTouchControls();
+    updateDayNight(0, car.position);
     loading.style.display = 'none';
     updateHUD();
     drawMinimap();
@@ -1124,7 +1286,8 @@
       landmarks: landmarks.length,
       currentLandmark,
       buildings: buildingBounds.length,
-      mapReady
+      mapReady,
+      time: timeOfDay
     })
   };
 
