@@ -42,13 +42,13 @@ On touch devices (phones, tablets), on-screen buttons appear for steering, throt
 - Full map with `M` and a minimap
 - Five-landmark tour with map markers, distances, and completion tracking
 - Real terrain elevation from the Regione Campania 5 m DTM on a 512 × 512 grid
-- Lightweight static terrain and road rendering
+- Lightweight static terrain and road rendering with OSM surface-based asphalt, cobblestone, dirt, gravel, and concrete textures
 - Touch controls for phone and tablet browsers
-- 903 OpenStreetMap road segments clipped to the existing red-circle boundary and 3,344 building footprints with Campania DBGT and Overture fallbacks
+- 524 OpenStreetMap road and path sections with 4,323 segments clipped to the terrain extent, plus 3,344 building footprints with Campania DBGT and Overture fallbacks
 
 ## Prototype Scope
 
-The town is simplified. Roads outside the existing red-circle boundary are clipped. Road centerlines come from OpenStreetMap, building footprints come from Regione Campania DBGT with Overture Maps fallbacks, and terrain uses the Regione Campania 5 m DTM. Buildings use separate procedural wall and roof textures, not photorealistic textured models. The car uses lightweight arcade handling. Open map catalogs did not provide suitable photorealistic imagery for central Teano; adding that would require your own drone imagery processed with a tool such as OpenDroneMap, or licensed 3D assets.
+The town is simplified. Roads are clipped to the terrain extent, and bridges and tunnels are excluded because the game uses terrain following. Road centerlines and surface tags come from OpenStreetMap, building footprints come from Regione Campania DBGT with Overture Maps fallbacks, and terrain uses the Regione Campania 5 m DTM. Buildings use separate procedural wall and roof textures, not photorealistic textured models. The car uses lightweight arcade handling. Open map catalogs did not provide suitable photorealistic imagery for central Teano; adding that would require your own drone imagery processed with a tool such as OpenDroneMap, or licensed 3D assets.
 
 ## Data and licenses
 

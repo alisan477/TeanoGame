@@ -331,17 +331,31 @@
     if (type === 'secondary') return 8;
     if (['tertiary', 'tertiary_link'].includes(type)) return 7;
     if (['residential', 'unclassified', 'living_street'].includes(type)) return 6;
-    if (type === 'service') return 4;
+    if (['footway', 'cycleway', 'path', 'bridleway', 'steps'].includes(type)) return 2;
+    if (type === 'pedestrian') return 4;
+    if (type === 'service' || type === 'track') return 4;
     return 5;
   }
 
-  function roadColor(type) {
+  function roadSurface(surface) {
+    if (['cobblestone', 'sett', 'paving_stones'].includes(surface)) return 'cobblestone';
+    if (['dirt', 'ground', 'mud', 'sand', 'grass', 'unpaved'].includes(surface)) return 'dirt';
+    if (['gravel', 'pebblestone', 'fine_gravel', 'compacted'].includes(surface)) return 'gravel';
+    if (['concrete', 'concrete:lanes', 'concrete:plates'].includes(surface)) return 'concrete';
+    return 'asphalt';
+  }
+
+  function roadColor(type, surface) {
+    if (surface === 'cobblestone') return new THREE.Color(0x8a8a8a);
+    if (surface === 'dirt') return new THREE.Color(0x9a7a55);
+    if (surface === 'gravel') return new THREE.Color(0x9a9a8a);
+    if (surface === 'concrete') return new THREE.Color(0x808080);
     if (['motorway', 'trunk', 'primary'].includes(type)) return new THREE.Color(0x3b3b3b);
     if (['secondary', 'tertiary', 'tertiary_link'].includes(type)) return new THREE.Color(0x484848);
     return new THREE.Color(0x565656);
   }
 
-  function addRoadQuad(positions, colors, indices, a, b, width, yOffset, color) {
+  function addRoadQuad(positions, colors, uvs, indices, a, b, width, yOffset, color) {
     const dx = b[0] - a[0];
     const dz = b[1] - a[1];
     const length = Math.hypot(dx, dz);
@@ -367,31 +381,95 @@
       positions.push(vertex[0], vertex[1], vertex[2]);
       colors.push(color.r, color.g, color.b);
     }
+    const uLength = length / 4;
+    uvs.push(0, 0, 0, 1, uLength, 0, uLength, 1);
     indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
   }
 
   function buildRoads() {
-    const positions = [];
-    const colors = [];
-    const indices = [];
+    const groups = {};
+    for (const surface of ['asphalt', 'cobblestone', 'dirt', 'gravel', 'concrete']) {
+      groups[surface] = { positions: [], colors: [], uvs: [], indices: [] };
+    }
     const shoulderColor = new THREE.Color(0x8d8d8d);
     for (const road of cityData.roads) {
+      const surface = roadSurface(road.surface);
+      const group = groups[surface];
+      const shoulderGroup = groups.asphalt;
       const width = roadWidth(road.type);
-      const color = roadColor(road.type);
+      const color = roadColor(road.type, surface);
       for (let i = 0; i < road.points.length - 1; i++) {
         const a = road.points[i];
         const b = road.points[i + 1];
-        addRoadQuad(positions, colors, indices, a, b, width + 2, 0.02, shoulderColor);
-        addRoadQuad(positions, colors, indices, a, b, width, 0.05, color);
+        addRoadQuad(shoulderGroup.positions, shoulderGroup.colors, shoulderGroup.uvs, shoulderGroup.indices, a, b, width + 2, 0.02, shoulderColor);
+        addRoadQuad(group.positions, group.colors, group.uvs, group.indices, a, b, width, 0.05, color);
       }
     }
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-    geometry.setIndex(indices);
-    geometry.computeVertexNormals();
-    const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-    addStaticMesh(geometry, material);
+    for (const [surface, group] of Object.entries(groups)) {
+      if (!group.positions.length) continue;
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(group.positions, 3));
+      geometry.setAttribute('color', new THREE.Float32BufferAttribute(group.colors, 3));
+      geometry.setAttribute('uv', new THREE.Float32BufferAttribute(group.uvs, 2));
+      geometry.setIndex(group.indices);
+      geometry.computeVertexNormals();
+      const material = new THREE.MeshLambertMaterial({ vertexColors: true, map: createRoadTexture(surface), side: THREE.DoubleSide });
+      addStaticMesh(geometry, material);
+    }
+  }
+
+  function createRoadTexture(surface) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    const bases = { asphalt: '#c8c8c8', cobblestone: '#d0c8c0', dirt: '#d8c8b0', gravel: '#d0d0c8', concrete: '#d8d8d8' };
+    ctx.fillStyle = bases[surface] || bases.asphalt;
+    ctx.fillRect(0, 0, 128, 128);
+    if (surface === 'cobblestone') {
+      for (let row = 0; row < 8; row++) {
+        const y = row * 16;
+        for (let col = -1; col < 9; col++) {
+          const x = col * 16 + (row % 2) * 8;
+          const shade = 170 + ((row * 7 + col * 13 + 35) % 45);
+          ctx.fillStyle = `rgb(${shade},${shade - 5},${shade - 10})`;
+          ctx.fillRect(x + 1, y + 1, 14, 14);
+          ctx.strokeStyle = 'rgba(60,55,50,0.35)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(x, y, 16, 16);
+        }
+      }
+    } else {
+      const count = surface === 'dirt' ? 1200 : 800;
+      for (let i = 0; i < count; i++) {
+        const x = (i * 73 + surface.length * 31) % 128;
+        const y = (i * 151 + surface.length * 17) % 128;
+        const shade = 150 + ((i * 37 + surface.length * 11) % 90);
+        const alpha = surface === 'dirt' ? 0.35 : 0.22;
+        ctx.fillStyle = `rgba(${shade},${shade - 5},${shade - 10},${alpha})`;
+        const size = surface === 'gravel' ? 2 : (i % 3 === 0 ? 2 : 1);
+        ctx.fillRect(x, y, size, size);
+      }
+      if (surface === 'concrete') {
+        ctx.strokeStyle = 'rgba(80,80,80,0.18)';
+        ctx.lineWidth = 1;
+        for (let i = 0; i < 128; i += 32) {
+          ctx.beginPath();
+          ctx.moveTo(0, i);
+          ctx.lineTo(128, i);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(i, 0);
+          ctx.lineTo(i, 128);
+          ctx.stroke();
+        }
+      }
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.wrapT = THREE.RepeatWrapping;
+    texture.anisotropy = 8;
+    return texture;
   }
 
   function createFacadeTexture(variant) {
