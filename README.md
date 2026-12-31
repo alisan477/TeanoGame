@@ -24,7 +24,7 @@ Then open `http://localhost:8000/`.
 - `C`: switch between first-person and chase cameras
 - `M`: open or close the full map
 - `F`: exit the car and enter creative fly mode, or return to the car
-- In fly mode: mouse look, `WASD` to move, `Space` up, `Shift` down
+- In fly mode: mouse look, `WASD` to move, `Space` up, `Shift` down, click or `G` to throw
 - `R`: reset the car
 - `T`: advance the time of day by 3 hours
 - `G`: throw a grenade from the grenade launcher
@@ -36,7 +36,9 @@ On touch devices (phones, tablets), on-screen buttons appear for steering, throt
 
 - Arcade driving with terrain following and building collisions
 - Destructible buildings with high-speed impacts, debris, and collision removal
-- Inventory with a grenade launcher, throwable grenades, and blast-radius building destruction
+- Inventory with a grenade launcher, camera-based aiming, a trajectory preview, and blast-radius building destruction
+- Grenade resupply at tour landmarks, plus explosion feedback and fly-mode mouse firing
+- Spatial building collisions and distance-based shadow culling for smoother rendering
 - Speed-sensitive steering, smooth input, engine braking, and collision bounce
 - Engine sound and crash sound effects (Web Audio API)
 - Dynamic sun shadows, gradient sky, ACES filmic tone mapping
