@@ -92,25 +92,36 @@
     return a + (b - a) * tz;
   }
 
-  function terrainColor(elevation) {
+  const terrainLowColor = new THREE.Color(0x3f6b35);
+  const terrainMidColor = new THREE.Color(0x6b7a45);
+  const terrainHighColor = new THREE.Color(0x9a9a90);
+
+  function terrainColor(elevation, target) {
     const t = clamp((elevation - terrainData.min_elevation) / Math.max(terrainData.max_elevation - terrainData.min_elevation, 0.001), 0, 1);
-    const low = new THREE.Color(0x3f6b35);
-    const mid = new THREE.Color(0x6b7a45);
-    const high = new THREE.Color(0x9a9a90);
-    return t < 0.5 ? low.clone().lerp(mid, t * 2) : mid.clone().lerp(high, (t - 0.5) * 2);
+    if (t < 0.5) return target.copy(terrainLowColor).lerp(terrainMidColor, t * 2);
+    return target.copy(terrainMidColor).lerp(terrainHighColor, (t - 0.5) * 2);
+  }
+
+  function addStaticMesh(geometry, material) {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.matrixAutoUpdate = false;
+    mesh.updateMatrix();
+    scene.add(mesh);
+    return mesh;
   }
 
   function buildTerrain() {
     const positions = [];
     const colors = [];
     const indices = [];
+    const color = new THREE.Color();
     for (let row = 0; row < terrainData.height; row++) {
       for (let col = 0; col < terrainData.width; col++) {
         const x = lerp(terrainData.min_x, terrainData.max_x, col / (terrainData.width - 1));
         const z = lerp(terrainData.min_z, terrainData.max_z, row / (terrainData.height - 1));
         const h = terrainData.heights[row][col];
         positions.push(x, h, z);
-        const color = terrainColor(h);
+        terrainColor(h, color);
         colors.push(color.r, color.g, color.b);
       }
     }
@@ -128,8 +139,8 @@
     geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
-    const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide });
-    scene.add(new THREE.Mesh(geometry, material));
+    const material = new THREE.MeshLambertMaterial({ vertexColors: true });
+    addStaticMesh(geometry, material);
   }
 
   function roadWidth(type) {
@@ -180,13 +191,14 @@
     const positions = [];
     const colors = [];
     const indices = [];
+    const shoulderColor = new THREE.Color(0x8d8d8d);
     for (const road of cityData.roads) {
       const width = roadWidth(road.type);
       const color = roadColor(road.type);
       for (let i = 0; i < road.points.length - 1; i++) {
         const a = road.points[i];
         const b = road.points[i + 1];
-        addRoadQuad(positions, colors, indices, a, b, width + 2, 0.02, new THREE.Color(0x8d8d8d));
+        addRoadQuad(positions, colors, indices, a, b, width + 2, 0.02, shoulderColor);
         addRoadQuad(positions, colors, indices, a, b, width, 0.05, color);
       }
     }
@@ -195,28 +207,80 @@
     geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
-    const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide });
-    scene.add(new THREE.Mesh(geometry, material));
+    const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    addStaticMesh(geometry, material);
   }
 
   function createFacadeTexture() {
     const canvas = document.createElement('canvas');
-    canvas.width = 128;
-    canvas.height = 128;
+    canvas.width = 256;
+    canvas.height = 256;
     const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#d8d0c0';
-    ctx.fillRect(0, 0, 128, 128);
-    ctx.fillStyle = '#26364a';
-    for (let y = 16; y < 128; y += 32) {
-      for (let x = 16; x < 128; x += 32) {
-        ctx.fillRect(x, y, 16, 20);
+    ctx.fillStyle = '#eee9df';
+    ctx.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 900; i++) {
+      const x = (i * 73) % 256;
+      const y = (i * 151) % 256;
+      const shade = 205 + (i % 30);
+      ctx.fillStyle = `rgba(${shade},${shade - 5},${shade - 12},0.16)`;
+      ctx.fillRect(x, y, 2, 2);
+    }
+    ctx.fillStyle = 'rgba(120,110,95,0.16)';
+    ctx.fillRect(0, 124, 256, 3);
+    for (let row = 0; row < 2; row++) {
+      for (let col = 0; col < 2; col++) {
+        const x = 36 + col * 128;
+        const y = 28 + row * 128;
+        ctx.fillStyle = '#f7f4ec';
+        ctx.fillRect(x - 5, y - 5, 62, 82);
+        ctx.fillStyle = '#6f7f68';
+        ctx.fillRect(x - 14, y, 10, 70);
+        ctx.fillRect(x + 52, y, 10, 70);
+        const glass = ctx.createLinearGradient(x, y, x + 52, y + 70);
+        glass.addColorStop(0, '#426078');
+        glass.addColorStop(1, '#172b3d');
+        ctx.fillStyle = glass;
+        ctx.fillRect(x, y, 52, 70);
+        ctx.fillStyle = '#f7f4ec';
+        ctx.fillRect(x + 24, y, 4, 70);
+        ctx.fillRect(x, y + 32, 52, 4);
+        ctx.fillStyle = '#d8d0c2';
+        ctx.fillRect(x - 8, y + 72, 68, 7);
+        ctx.fillRect(x - 8, y - 10, 68, 5);
       }
     }
     const texture = new THREE.CanvasTexture(canvas);
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.RepeatWrapping;
-    texture.repeat.set(0.1, 0.1);
-    texture.anisotropy = 4;
+    texture.repeat.set(0.125, 0.125);
+    texture.anisotropy = 8;
+    return texture;
+  }
+
+  function createRoofTexture() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#d8d8d8';
+    ctx.fillRect(0, 0, 128, 128);
+    for (let row = 0; row < 8; row++) {
+      const y = row * 16;
+      for (let col = -1; col < 9; col++) {
+        const x = col * 16 + (row % 2) * 8;
+        const shade = 190 + ((row * 7 + col * 13 + 35) % 35);
+        ctx.fillStyle = `rgb(${shade},${shade},${shade})`;
+        ctx.fillRect(x + 1, y + 1, 14, 14);
+        ctx.fillStyle = 'rgba(70,70,70,0.35)';
+        ctx.fillRect(x, y, 16, 2);
+        ctx.fillRect(x, y, 2, 16);
+      }
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.wrapT = THREE.RepeatWrapping;
+    texture.repeat.set(0.2, 0.2);
+    texture.anisotropy = 8;
     return texture;
   }
 
@@ -251,9 +315,41 @@
     return merged;
   }
 
+  function splitGeometryByNormal(geometry) {
+    const walls = { position: [], normal: [], color: [], uv: [] };
+    const roofs = { position: [], normal: [], color: [], uv: [] };
+    const position = geometry.attributes.position;
+    const normal = geometry.attributes.normal;
+    const color = geometry.attributes.color;
+    const uv = geometry.attributes.uv;
+    for (let i = 0; i < position.count; i += 3) {
+      const normalY = (normal.getY(i) + normal.getY(i + 1) + normal.getY(i + 2)) / 3;
+      const target = Math.abs(normalY) > 0.5 ? roofs : walls;
+      for (let j = 0; j < 3; j++) {
+        const index = i + j;
+        target.position.push(position.getX(index), position.getY(index), position.getZ(index));
+        target.normal.push(normal.getX(index), normal.getY(index), normal.getZ(index));
+        target.color.push(color.getX(index), color.getY(index), color.getZ(index));
+        if (uv) target.uv.push(uv.getX(index), uv.getY(index));
+      }
+    }
+    function toGeometry(data) {
+      if (!data.position.length) return null;
+      const result = new THREE.BufferGeometry();
+      result.setAttribute('position', new THREE.Float32BufferAttribute(data.position, 3));
+      result.setAttribute('normal', new THREE.Float32BufferAttribute(data.normal, 3));
+      result.setAttribute('color', new THREE.Float32BufferAttribute(data.color, 3));
+      if (data.uv.length) result.setAttribute('uv', new THREE.Float32BufferAttribute(data.uv, 2));
+      return result;
+    }
+    return { walls: toGeometry(walls), roofs: toGeometry(roofs) };
+  }
+
   function buildBuildings() {
-    const geometries = [];
-    const palette = [0xd9c7a3, 0xc9b18a, 0xe0d2b4, 0xbfa58a];
+    const wallGeometries = [];
+    const roofGeometries = [];
+    const wallPalette = [0xd9c7a3, 0xc9b18a, 0xe0d2b4, 0xbfa58a];
+    const roofPalette = [0xb56a4a, 0x9e5944, 0xc07a56, 0x8f4f3f];
     buildingsData.forEach((building, index) => {
       const points = building.points;
       if (points.length < 4) return;
@@ -288,25 +384,38 @@
       if (geometry.index) geometry = geometry.toNonIndexed();
       if (!geometry.attributes.normal) geometry.computeVertexNormals();
       const count = geometry.attributes.position.count;
-      const color = new THREE.Color(palette[index % palette.length]);
+      const normals = geometry.attributes.normal;
+      const wallColor = new THREE.Color(wallPalette[index % wallPalette.length]);
+      const roofColor = new THREE.Color(roofPalette[index % roofPalette.length]);
       const colors = new Float32Array(count * 3);
       for (let i = 0; i < count; i++) {
+        const color = Math.abs(normals.getY(i)) > 0.5 ? roofColor : wallColor;
         colors[i * 3] = color.r;
         colors[i * 3 + 1] = color.g;
         colors[i * 3 + 2] = color.b;
       }
       geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-      geometries.push(geometry);
+      const { walls, roofs } = splitGeometryByNormal(geometry);
+      if (walls) wallGeometries.push(walls);
+      if (roofs) roofGeometries.push(roofs);
       buildingBounds.push({ minX, maxX, minZ, maxZ });
     });
-    const merged = mergeGeometries(geometries);
-    const material = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      map: createFacadeTexture(),
-      roughness: 0.9,
-      side: THREE.DoubleSide
-    });
-    scene.add(new THREE.Mesh(merged, material));
+    if (wallGeometries.length) {
+      const material = new THREE.MeshLambertMaterial({
+        vertexColors: true,
+        map: createFacadeTexture(),
+        side: THREE.DoubleSide
+      });
+      addStaticMesh(mergeGeometries(wallGeometries), material);
+    }
+    if (roofGeometries.length) {
+      const material = new THREE.MeshLambertMaterial({
+        vertexColors: true,
+        map: createRoofTexture(),
+        side: THREE.DoubleSide
+      });
+      addStaticMesh(mergeGeometries(roofGeometries), material);
+    }
   }
 
   function buildCar() {
