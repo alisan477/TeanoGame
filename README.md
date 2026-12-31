@@ -33,6 +33,7 @@ On touch devices (phones, tablets), on-screen buttons appear for steering, throt
 ## Features
 
 - Arcade driving with terrain following and building collisions
+- Destructible buildings with high-speed impacts, debris, and collision removal
 - Speed-sensitive steering, smooth input, engine braking, and collision bounce
 - Engine sound and crash sound effects (Web Audio API)
 - Dynamic sun shadows, gradient sky, ACES filmic tone mapping
