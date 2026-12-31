@@ -1,6 +1,6 @@
 # Data attribution
 
-Road centerlines: OpenStreetMap contributors, available under the Open Database License 1.0. See https://www.openstreetmap.org/copyright.
+Road centerlines and surface tags: OpenStreetMap contributors, available under the Open Database License 1.0. See https://www.openstreetmap.org/copyright.
 
 Building footprints and terrain elevation: Regione Campania, Cartografia Tecnica Numerica Regionale (CTR), Data Base GeoTopografico (DBGT), and Modello Digitale del Terreno (DTM), survey year 2020, edition 2024. Available under Creative Commons Attribution 4.0 International (CC BY 4.0). See https://sit.regione.campania.it/carta-tecnica-regionale.
 
