@@ -1,6 +1,6 @@
 # Teano CE 3D Drive
 
-A personal browser game for driving around a simplified 3D version of Teano, Caserta, Italy. The game uses OpenStreetMap roads, Overture Maps building footprints and heights, and Copernicus DEM terrain elevation.
+A personal browser game for driving around a simplified 3D version of Teano, Caserta, Italy. The game uses Regione Campania DBGT road centerlines and building footprints, Campania 5 m DTM terrain elevation, and Overture Maps building data as a fallback.
 
 ## Run
 
@@ -41,20 +41,21 @@ On touch devices (phones, tablets), on-screen buttons appear for steering, throt
 - First-person, chase, and creative fly cameras
 - Full map with `M` and a minimap
 - Five-landmark tour with map markers, distances, and completion tracking
-- Real terrain elevation from Copernicus DEM
+- Real terrain elevation from the Regione Campania 5 m DTM on a 512 × 512 grid
 - Lightweight static terrain and road rendering
 - Touch controls for phone and tablet browsers
-- 903 OpenStreetMap road segments clipped to the uploaded red-circle boundary and 2,309 Overture Maps building footprints
+- 274 Campania DBGT road sections clipped to the existing red-circle boundary and 3,344 building footprints with Overture fallbacks
 
 ## Prototype Scope
 
-The town is simplified. Roads outside the uploaded red-circle boundary have been removed; buildings and terrain remain unchanged. Buildings use separate procedural wall and roof textures, not photorealistic textured models. The car uses lightweight arcade handling. Open map catalogs did not provide suitable photorealistic imagery for central Teano; adding that would require your own drone imagery processed with a tool such as OpenDroneMap, or licensed 3D assets.
+The town is simplified. Roads outside the existing red-circle boundary are clipped. Building footprints come from Regione Campania DBGT with Overture Maps fallbacks, and terrain uses the Regione Campania 5 m DTM. Buildings use separate procedural wall and roof textures, not photorealistic textured models. The car uses lightweight arcade handling. Open map catalogs did not provide suitable photorealistic imagery for central Teano; adding that would require your own drone imagery processed with a tool such as OpenDroneMap, or licensed 3D assets.
 
 ## Data and licenses
 
-- Map data © OpenStreetMap contributors, available under the Open Database License 1.0. See https://www.openstreetmap.org/copyright.
-- Building footprints and heights from Overture Maps, © Overture Maps Foundation. See https://overturemaps.org/ for dataset and license details.
-- Terrain elevation from Copernicus DEM. See https://registry.opendata.aws/copernicus-dem/ for dataset and license details.
+- Road centerlines, building footprints, and terrain: Regione Campania, Cartografia Tecnica Numerica Regionale (CTR), Data Base GeoTopografico (DBGT), and 5 m DTM, survey year 2020, edition 2024, available under CC BY 4.0. See https://sit.regione.campania.it/carta-tecnica-regionale.
+- Remaining building footprints, heights, and names: Overture Maps, © Overture Maps Foundation. See https://overturemaps.org/ for dataset and license details.
 - Three.js r149 is included under the MIT license. See `vendor/three.min.js`.
+
+OpenStreetMap, TINITALY, and Copernicus DEM were evaluated during the map-base review; the regenerated game data uses the sources listed above.
 
 See `data/ATTRIBUTION.md` for attribution details.
