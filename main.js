@@ -12,6 +12,8 @@
   const mapOverlay = document.getElementById('map-overlay');
   const mapCanvas = document.getElementById('map-canvas');
   const minimap = document.getElementById('minimap');
+  const inventoryElement = document.getElementById('inventory');
+  const grenadeAmmoElement = document.getElementById('grenade-ammo');
 
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setSize(window.innerWidth, window.innerHeight);
@@ -95,6 +97,13 @@
   const debris = [];
   const debrisGeometry = new THREE.BoxGeometry(0.45, 0.45, 0.45);
   const debrisMaterials = [0xd9c7a3, 0xc9b18a, 0xb56a4a, 0x9e5944].map(color => new THREE.MeshLambertMaterial({ color }));
+  const grenades = [];
+  const explosions = [];
+  const grenadeGeometry = new THREE.SphereGeometry(0.18, 8, 6);
+  const grenadeMaterial = new THREE.MeshLambertMaterial({ color: 0x222222 });
+  const explosionGeometry = new THREE.SphereGeometry(1, 12, 8);
+  let grenadeAmmo = 6;
+  let inventoryOpen = true;
   const mapRoads = [];
   const mapBuildings = [];
   const mapBounds = { minX: 0, maxX: 0, minZ: 0, maxZ: 0 };
@@ -914,6 +923,96 @@
     }
   }
 
+  function getAimDirection() {
+    if (flyMode) {
+      return new THREE.Vector3(
+        -Math.sin(flyYaw) * Math.cos(flyPitch),
+        Math.sin(flyPitch),
+        -Math.cos(flyYaw) * Math.cos(flyPitch)
+      ).normalize();
+    }
+    return new THREE.Vector3(-Math.sin(heading), 0, -Math.cos(heading));
+  }
+
+  function throwGrenade() {
+    if (mapOpen) return;
+    if (grenadeAmmo <= 0) {
+      message = 'OUT OF GRENADES';
+      messageTimer = 2;
+      updateHUD();
+      return;
+    }
+    grenadeAmmo--;
+    const direction = getAimDirection();
+    const mesh = new THREE.Mesh(grenadeGeometry, grenadeMaterial);
+    const start = flyMode ? flyCamera.position.clone() : car.position.clone().add(new THREE.Vector3(0, 1.5, 0));
+    mesh.position.copy(start).addScaledVector(direction, 2);
+    scene.add(mesh);
+    const velocity = direction.clone().multiplyScalar(24);
+    velocity.y += flyMode ? 2 : 5;
+    grenades.push({ mesh, velocity, fuse: 3 });
+    updateHUD();
+  }
+
+  function explodeGrenade(grenade) {
+    const index = grenades.indexOf(grenade);
+    if (index >= 0) grenades.splice(index, 1);
+    const position = grenade.mesh.position.clone();
+    scene.remove(grenade.mesh);
+    const radius = 12;
+    for (const bounds of buildingBounds) {
+      if (bounds.destroyed) continue;
+      const dx = bounds.centerX - position.x;
+      const dz = bounds.centerZ - position.z;
+      const range = radius + bounds.radius;
+      if (dx * dx + dz * dz <= range * range) destroyBuilding(bounds, 20);
+    }
+    spawnDebris({ centerX: position.x, centerZ: position.z, radius: 4 }, 20);
+    const material = new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.85 });
+    const mesh = new THREE.Mesh(explosionGeometry, material);
+    mesh.position.copy(position);
+    scene.add(mesh);
+    explosions.push({ mesh, life: 0.5, radius });
+    playCrashSound(1);
+  }
+
+  function updateGrenades(dt) {
+    for (let i = grenades.length - 1; i >= 0; i--) {
+      const grenade = grenades[i];
+      grenade.fuse -= dt;
+      grenade.velocity.y -= 9.8 * dt;
+      grenade.mesh.position.addScaledVector(grenade.velocity, dt);
+      grenade.mesh.rotation.x += dt * 8;
+      grenade.mesh.rotation.z += dt * 5;
+      const ground = sampleHeight(grenade.mesh.position.x, grenade.mesh.position.z) + 0.18;
+      const hit = collides(grenade.mesh.position.x, grenade.mesh.position.z, 0.3);
+      if (hit || grenade.mesh.position.y <= ground || grenade.fuse <= 0) {
+        explodeGrenade(grenade);
+      }
+    }
+  }
+
+  function updateExplosions(dt) {
+    for (let i = explosions.length - 1; i >= 0; i--) {
+      const explosion = explosions[i];
+      explosion.life -= dt;
+      if (explosion.life <= 0) {
+        scene.remove(explosion.mesh);
+        explosion.mesh.material.dispose();
+        explosions.splice(i, 1);
+        continue;
+      }
+      const progress = 1 - explosion.life / 0.5;
+      explosion.mesh.scale.setScalar(1 + progress * explosion.radius);
+      explosion.mesh.material.opacity = explosion.life / 0.5 * 0.85;
+    }
+  }
+
+  function toggleInventory() {
+    inventoryOpen = !inventoryOpen;
+    updateHUD();
+  }
+
   function isSpawnClear(midpoint, direction) {
     for (const distance of [0, 4, 8, 16, 24, 32]) {
       const x = midpoint[0] + direction[0] * distance;
@@ -1318,6 +1417,8 @@
     speedElement.textContent = `${Math.round(flyMode ? 0 : Math.abs(speed) * 3.6)} KM/H`;
     modeElement.textContent = flyMode ? 'FLY MODE' : (firstPerson ? 'FIRST PERSON' : 'CHASE CAMERA');
     timeElement.textContent = formatTime(timeOfDay);
+    inventoryElement.classList.toggle('hidden', !inventoryOpen);
+    grenadeAmmoElement.textContent = `×${grenadeAmmo}`;
     if (currentLandmark >= landmarks.length) {
       objectiveElement.textContent = 'TOUR COMPLETE!';
     } else {
@@ -1345,6 +1446,10 @@
       resetCar();
     } else if (event.code === 'KeyT' && !mapOpen) {
       advanceTime(3);
+    } else if (event.code === 'KeyG' && !mapOpen) {
+      throwGrenade();
+    } else if (event.code === 'KeyI') {
+      toggleInventory();
     }
   }
 
@@ -1385,6 +1490,8 @@
     bindTouchButton('btn-map', () => toggleMap(), () => {});
     bindTouchButton('btn-camera', () => toggleCamera(), () => {});
     bindTouchButton('btn-time', () => advanceTime(3), () => {});
+    bindTouchButton('btn-grenade', () => throwGrenade(), () => {});
+    bindTouchButton('btn-inventory', () => toggleInventory(), () => {});
   }
 
   function onResize() {
@@ -1414,6 +1521,8 @@
     }
     const focus = flyMode ? flyCamera.position : car.position;
     updateDebris(dt);
+    updateGrenades(dt);
+    updateExplosions(dt);
     cullTimer += dt;
     if (cullTimer >= 0.25) {
       cullTimer = 0;
@@ -1462,7 +1571,10 @@
       mapReady,
       time: timeOfDay,
       destroyed: buildingBounds.filter(bounds => bounds.destroyed).length,
-      debris: debris.length
+      debris: debris.length,
+      grenadeAmmo,
+      grenades: grenades.length,
+      explosions: explosions.length
     })
   };
 

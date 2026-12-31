@@ -27,13 +27,16 @@ Then open `http://localhost:8000/`.
 - In fly mode: mouse look, `WASD` to move, `Space` up, `Shift` down
 - `R`: reset the car
 - `T`: advance the time of day by 3 hours
+- `G`: throw a grenade from the grenade launcher
+- `I`: toggle the inventory panel
 
-On touch devices (phones, tablets), on-screen buttons appear for steering, throttle, brake, handbrake, camera, fly mode, map, and time.
+On touch devices (phones, tablets), on-screen buttons appear for steering, throttle, brake, handbrake, camera, fly mode, map, time, grenade, and inventory.
 
 ## Features
 
 - Arcade driving with terrain following and building collisions
 - Destructible buildings with high-speed impacts, debris, and collision removal
+- Inventory with a grenade launcher, throwable grenades, and blast-radius building destruction
 - Speed-sensitive steering, smooth input, engine braking, and collision bounce
 - Engine sound and crash sound effects (Web Audio API)
 - Dynamic sun shadows, gradient sky, ACES filmic tone mapping
